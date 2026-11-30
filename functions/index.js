@@ -27,6 +27,27 @@ const KK_REDIRECT = KK_SITE + "/kakao-link.html";
 // ※ DB 배정 알림(dbassign)·연결 테스트(kktest)는 이 명단과 무관 — 배정된 팀원 본인에게 발송된다.
 const KK_REPORT_ADMINS = ["백동현", "박지순", "이영현"];
 const TRIP_SEE_ALL = ["백동현"];   // 밤 11시 출장보고에서 지점 전체 출장을 받는 사람(그 외는 자기 하부 계보만 — 2026-11-30 백동현 요청)
+// 2026-11-30 백동현 요청: 저녁 실적보고·밤 11시 출장보고를 받는 사람(하부 계보만 보냄). 처음 한 번 cfg.reportTo·tripReportTo로 옮겨 적고(teamRptMig), 그 뒤엔 설정 화면에서 바꿀 수 있음.
+const KK_TEAM_RCPT = ["백동현", "박지순", "우재균", "구지원", "윤성민", "임예린", "방정식"];
+// 하부 계보(본인 포함) — 팀원 mem.belong + 관리자 admov[이름].belong 재귀(인트라넷 _wkmtTeam과 같은 기준, 총무 제외)
+function _kkTeamOf(d, leader) {
+  const memArr = Array.isArray(d.mem) ? d.mem : [];
+  const admov = (d.admov && typeof d.admov === "object") ? d.admov : {};
+  const team = [leader];
+  const add = (name) => {
+    memArr.forEach((m) => { const n = m && String(m.name || "").trim(); if (n && String(m.belong || "").trim() === name && team.indexOf(n) < 0) { team.push(n); add(n); } });
+    KK_REPORT_ADMINS.forEach((an) => { if (an === "이영현") return; const bl = String(((admov[an] || {}).belong) || "").trim(); if (bl === name && team.indexOf(an) < 0) { team.push(an); add(an); } });
+  };
+  add(leader);
+  return team;
+}
+const _kkNmKey = (v) => String(v || "").replace(/\s*\(.*?\)\s*/g, "").trim();
+// 받는 사람 이름 → 그 사람이 볼 출장 목록 (TRIP_SEE_ALL은 전체)
+function _kkTripsFor(d, who, list) {
+  if (TRIP_SEE_ALL.indexOf(who) >= 0) return list;
+  const tm = _kkTeamOf(d, who);
+  return list.filter((t) => tm.indexOf(_kkNmKey(t.m)) >= 0);
+}
 
 function _kkPad(n) { return String(n).padStart(2, "0"); }
 // KST 현재 시각 — 이후 getUTC* 로 읽으면 한국시간이 나온다
@@ -142,7 +163,9 @@ async function _kkBuildSummary(finalize) {
 // 서버가 실제 인트라넷 일일보고서 페이지를 열어 #dr_paper 를 이미지로 찍는다.
 // 클라이언트와 동일한 화면이 나오므로 보고서 로직을 서버에 중복 구현할 필요가 없다.
 // ?rr=1 : 렌더 모드(푸시 초기화·드라이브 정리 등 부수효과 생략), &dr=1 : 일일보고서로 자동 이동
-async function _kkCaptureReport() {
+async function _kkCaptureReport(teams) {
+  // teams: 받는 사람 이름 목록('' = 지점 전체). 같은 페이지에서 window._drTeamName만 바꿔 drBuild()를 다시 그려 찍는다(2026-11-30 하부 계보 보고서).
+  teams = (Array.isArray(teams) && teams.length) ? teams : [""];
   const chromium = require("@sparticuz/chromium");
   const puppeteer = require("puppeteer-core");
   const browser = await puppeteer.launch({
@@ -172,9 +195,18 @@ async function _kkCaptureReport() {
       new Promise((r) => setTimeout(r, 10000))
     ]).catch(() => {});
     await new Promise((r) => setTimeout(r, 1500)); // 레이아웃 안정화
-    const el = await page.$("#dr_paper");
-    if (!el) throw new Error("dr_paper 요소 없음");
-    return await el.screenshot({ type: "jpeg", quality: 85 });
+    const out = {};
+    for (const tn of teams) {
+      try {
+        const sum = await page.evaluate((n) => { window._drTeamName = n; drBuild(); return window._drTeamSum || null; }, tn);
+        await new Promise((r) => setTimeout(r, 600));
+        const el = await page.$("#dr_paper");
+        if (!el) throw new Error("dr_paper 요소 없음");
+        out[tn] = { buf: await el.screenshot({ type: "jpeg", quality: 85 }), sum };
+      } catch (e) { console.warn("보고서 캡처 실패(" + (tn || "전체") + "):", String((e && e.message) || e)); }
+    }
+    if (!Object.keys(out).length) throw new Error("캡처 결과 없음");
+    return out;
   } finally {
     await browser.close().catch(() => {});
   }
@@ -304,34 +336,38 @@ async function _kkSendAll(kind, onlyId) {
   // 자동발송(auto)만 오늘 스냅샷을 확정 — 수동/테스트 발송은 확정하지 않는다
   const sum = await _kkBuildSummary(kind === "auto");
   const link = KK_SITE + "/?dr=1";
-  // 보고서 화면 전체를 이미지로 캡처 — 실패하면 텍스트 요약으로 자동 대체
-  let imgUrl = null;
+  // 받는 사람마다 자기 하부 계보 보고서(2026-11-30 백동현 요청) — TRIP_SEE_ALL(백동현)은 지점 전체('').
+  const teamKeyOf = (id) => { const nm = String((users[id] || {}).member || ""); return TRIP_SEE_ALL.indexOf(nm) >= 0 ? "" : nm; };
+  const teamKeys = Array.from(new Set(ids.map(teamKeyOf)));
+  let caps = {};
   try {
-    const buf = await _kkCaptureReport();
-    imgUrl = await _kkUploadReport(buf);
+    caps = await _kkCaptureReport(teamKeys);
   } catch (e) {
     console.warn("보고서 캡처 실패 — 텍스트 요약으로 대체:", String((e && e.message) || e));
   }
-  const tpl = imgUrl
-    ? JSON.stringify({
-        object_type: "feed",
-        content: {
-          title: sum.title, description: sum.desc,
-          image_url: imgUrl,
-          link: { web_url: imgUrl, mobile_web_url: imgUrl }
-        },
-        buttons: [
-          { title: "보고서 크게 보기", link: { web_url: imgUrl, mobile_web_url: imgUrl } },
-          { title: "인트라넷 열기", link: { web_url: link, mobile_web_url: link } }
-        ]
-      })
-    : JSON.stringify({
-        object_type: "text",
-        // 접미사 포함 총 200자 제한 준수 — 넘기면 카카오가 거부해 폴백까지 실패(무한 재시도)한다
-        text: (sum.text.slice(0, 160) + "\n(보고서 이미지 생성 실패 — 요약만 발송)").slice(0, 200),
-        link: { web_url: link, mobile_web_url: link },
-        button_title: "보고서 열기"
-      });
+  const imgOf = {};
+  for (const k of Object.keys(caps)) {
+    try { imgOf[k] = await _kkUploadReport(caps[k].buf); } catch (e) { console.warn("보고서 업로드 실패(" + (k || "전체") + "):", String((e && e.message) || e)); }
+  }
+  const won = (n) => (n || 0).toLocaleString("ko-KR");
+  const tplFor = (k) => {
+    const imgUrl = imgOf[k];
+    const ts = (caps[k] && caps[k].sum) || null;
+    const title = k ? (sum.title.replace("TEAM TOPS", k + " 하부 계보")) : sum.title;
+    const desc = (k && !ts) ? (k + " 님 하부 계보 실적입니다.") : (k && ts) ? ((ts.has ? ("오늘 반영: 인정 " + won(ts.da) + "원 / " + ts.dc + "건\n") : "") + "월 누적: 인정 " + won(ts.a) + "원 · 영수 " + won(ts.ay) + "원 · " + ts.c + "건 (" + ts.n + "명)") : sum.desc;
+    if (imgUrl) return JSON.stringify({
+      object_type: "feed",
+      content: { title, description: desc, image_url: imgUrl, link: { web_url: imgUrl, mobile_web_url: imgUrl } },
+      buttons: [
+        { title: "보고서 크게 보기", link: { web_url: imgUrl, mobile_web_url: imgUrl } },
+        { title: "인트라넷 열기", link: { web_url: link, mobile_web_url: link } }
+      ]
+    });
+    // 이미지 실패 — 하부 계보 받는 사람에게는 지점 전체 숫자를 보내지 않는다
+    const txt = k ? (title + "\n(보고서 이미지 생성 실패 — 인트라넷에서 확인해 주세요)") : (sum.text.slice(0, 160) + "\n(보고서 이미지 생성 실패 — 요약만 발송)");
+    return JSON.stringify({ object_type: "text", text: txt.slice(0, 200), link: { web_url: link, mobile_web_url: link }, button_title: "보고서 열기" });
+  };
+  const imgUrl = imgOf[""] || null;   // 발송 로그용 — 지점 전체 보고서만(다른 팀 보고서 링크를 로그에 남기지 않음)
   const results = [];
   let tokChanged = false;
   for (const id of ids) {
@@ -344,8 +380,9 @@ async function _kkSendAll(kind, onlyId) {
       continue;
     }
     if (t.upd) { Object.assign(u, t.upd); u.needsRelink = false; tokChanged = true; }
-    const s = await _kkForm("https://kapi.kakao.com/v2/api/talk/memo/default/send", { template_object: tpl }, t.at);
-    if (s.ok) results.push({ nick, ok: true, img: !!imgUrl });
+    const k = teamKeyOf(id);
+    const s = await _kkForm("https://kapi.kakao.com/v2/api/talk/memo/default/send", { template_object: tplFor(k) }, t.at);
+    if (s.ok) results.push({ nick, ok: true, img: !!imgOf[k], team: k || "전체" });
     else results.push({ nick, ok: false, err: (s.data.msg || ("전송 실패 " + s.status)) });
   }
   if (tokChanged) await KK_TOK().set({ users }, { merge: true }).catch(() => {});
@@ -386,19 +423,7 @@ async function _kkTripSend(test) {
   const fmt = (v) => { const m = String(v || "").match(/T(\d{2}):(\d{2})/); return m ? (m[1] + ":" + m[2]) : "-"; };
   // 2026-11-30 백동현 요청: 받는 사람마다 **자기 하부 계보 인원(본인 포함)** 출장만 — TRIP_SEE_ALL(백동현)만 전원.
   // 계보 = 팀원 mem.belong + 관리자 admov[이름].belong 재귀(인트라넷 _wkmtTeam과 같은 기준, 총무 제외). 나중에 팀장을 받는 사람에 넣어도 같은 규칙.
-  const memArr = Array.isArray(d.mem) ? d.mem : [];
-  const admov = (d.admov && typeof d.admov === "object") ? d.admov : {};
-  const nmKey = (v) => String(v || "").replace(/\s*\(.*?\)\s*/g, "").trim();
-  const teamOf = (leader) => {
-    const team = [leader];
-    const add = (name) => {
-      memArr.forEach((m) => { const n = m && String(m.name || "").trim(); if (n && String(m.belong || "").trim() === name && team.indexOf(n) < 0) { team.push(n); add(n); } });
-      KK_REPORT_ADMINS.forEach((an) => { if (an === "이영현") return; const bl = String(((admov[an] || {}).belong) || "").trim(); if (bl === name && team.indexOf(an) < 0) { team.push(an); add(an); } });
-    };
-    add(leader);
-    return team;
-  };
-  const listFor = (who) => (TRIP_SEE_ALL.indexOf(who) >= 0) ? todays : (() => { const tm = teamOf(who); return todays.filter((t) => tm.indexOf(nmKey(t.m)) >= 0); })();
+  const listFor = (who) => _kkTripsFor(d, who, todays);
   const chunksFor = (list) => {
     const head = (test ? "[시험] " : "") + "[출장보고] 내일 " + ndLbl + " 출장 " + list.length + "건" + (list.length ? " (출장 인원 " + list.length + "명)" : " (출장 없음)");
     const lines = list.map((t, i) => (i + 1) + ". " + (t.m || "-") + " · " + fmt(t.when) + " · " + (t.place || "-") + " · " + (t.reason || "-") + (t.okBy ? " ✔확인" : ""));
@@ -466,22 +491,29 @@ async function _kkTripDaySend(offsetDays) {
   const ids = Object.keys(users).filter((id) => users[id] && users[id].approved && allow.indexOf(String(users[id].member || "")) >= 0);
   if (!ids.length) return { ok: false, error: "발송 대상자 없음(연동·승인 확인)" };
   const hm = (v) => { const m = String(v || "").match(/T(\d{2}):(\d{2})/); return m ? (m[1] + ":" + m[2]) : "-"; };
-  const head = "[출장보고] " + (offsetDays ? "익일 " : "오늘 ") + ndLbl + " 출장 " + list.length + "건" + (offsetDays ? "" : " (출장 인원 " + list.length + "명)");
-  const lines = list.map((t, i) => (i + 1) + ". " + (t.m || "-") + " · " + hm(t.when) + " · " + (t.place || "-") + " · " + (t.reason || "-") + (t.okBy ? " ✔확인" : ""));
-  const chunks = [];
-  let curTxt = "";
-  [head].concat(lines).forEach((ln) => {
-    ln = String(ln).slice(0, 190);
-    if ((curTxt + (curTxt ? "\n" : "") + ln).length > 200) { if (curTxt) chunks.push(curTxt); curTxt = ln; }
-    else curTxt += (curTxt ? "\n" : "") + ln;
-  });
-  if (curTxt) chunks.push(curTxt);
+  // 받는 사람마다 자기 하부 계보 출장만(2026-11-30 백동현 요청 — TRIP_SEE_ALL은 전체)
+  const chunksOf = (lst) => {
+    const head = "[출장보고] " + (offsetDays ? "익일 " : "오늘 ") + ndLbl + " 출장 " + lst.length + "건" + (offsetDays ? "" : " (출장 인원 " + lst.length + "명)");
+    const lines = lst.map((t, i) => (i + 1) + ". " + (t.m || "-") + " · " + hm(t.when) + " · " + (t.place || "-") + " · " + (t.reason || "-") + (t.okBy ? " ✔확인" : ""));
+    const chunks = [];
+    let curTxt = "";
+    [head].concat(lines).forEach((ln) => {
+      ln = String(ln).slice(0, 190);
+      if ((curTxt + (curTxt ? "\n" : "") + ln).length > 200) { if (curTxt) chunks.push(curTxt); curTxt = ln; }
+      else curTxt += (curTxt ? "\n" : "") + ln;
+    });
+    if (curTxt) chunks.push(curTxt);
+    return chunks;
+  };
   const link = KK_SITE;
   let sent = 0, tokChanged = false;
   const results = [];
   for (const id of ids) {
     const u = users[id] || {};
     const nick = u.nick || ("사용자" + String(id).slice(-4));
+    const myList = _kkTripsFor(d, String(u.member || ""), list);
+    if (!myList.length) { results.push({ nick, ok: true, skip: "하부 인원 출장 없음" }); continue; }
+    const chunks = chunksOf(myList);
     const t = await _kkAccessToken(cfg, u);
     if (!t.at) {
       if (t.relink) { u.needsRelink = true; tokChanged = true; }
@@ -498,7 +530,8 @@ async function _kkTripDaySend(offsetDays) {
     if (okAll) { sent++; results.push({ nick, ok: true }); }
   }
   if (tokChanged) await KK_TOK().set({ users }, { merge: true }).catch(() => {});
-  return { ok: sent > 0, sent, results, n: list.length };
+  const allSkip = results.length > 0 && results.every((r) => r.skip);
+  return { ok: sent > 0 || allSkip, sent, results, n: list.length };
 }
 
 // /api 의 카카오 액션 분기 처리
@@ -544,7 +577,7 @@ async function _kkHandle(body, res) {
         : null;
       if (!listRaw) { res.status(400).json({ error: { message: "list 배열이 필요합니다." } }); return; }
       const list = Array.from(new Set(listRaw));
-      await KK_CFG().set({ reportTo: list }, { merge: true });
+      await KK_CFG().set({ reportTo: list, tripReportTo: list }, { merge: true });   // 밤 11시 출장보고도 같은 명단(2026-11-30)
       res.json({ ok: true, reportTo: list });
       return;
     }
@@ -1329,6 +1362,15 @@ exports.kakaoDaily = onSchedule(
     const cfgSnap = await KK_CFG().get();
     const cfg = cfgSnap.exists ? (cfgSnap.data() || {}) : {};
     const today = _kkToday();
+    // ── 받는 사람 명단 1회 옮겨 적기 (2026-11-30 백동현 요청 — 하부 계보 실적보고·출장보고 7명) ──
+    // 그 뒤로는 설정 화면 [+ 추가]/[빼기](reportTo)로 바꿀 수 있게 표식(teamRptMig)을 남김. 밤 11시 출장보고(tripReportTo)도 같은 명단.
+    if (cfg.teamRptMig !== 1) {
+      try {
+        await KK_CFG().set({ reportTo: KK_TEAM_RCPT.slice(), tripReportTo: KK_TEAM_RCPT.slice(), teamRptMig: 1 }, { merge: true });
+        cfg.reportTo = KK_TEAM_RCPT.slice(); cfg.tripReportTo = KK_TEAM_RCPT.slice(); cfg.teamRptMig = 1;
+        console.log("발송 대상자 명단 옮겨 적음:", KK_TEAM_RCPT.join(", "));
+      } catch (e) { console.warn("발송 대상자 명단 옮겨 적기 실패(다음 턴 재시도):", String((e && e.message) || e)); }
+    }
     // ── 매일 밤 하루 마감 스냅샷 기록 (발송 여부·주말 제외 설정과 무관) ──
     // 주말·공휴일에도 그날 상태를 기록해 두어야 "오늘 반영 실적"이 항상
     // "어제 마감 대비 오늘 등록분"으로 정확히 잡힌다 (여러 날 합산 문제 방지)
