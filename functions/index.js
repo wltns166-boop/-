@@ -26,6 +26,7 @@ const KK_REDIRECT = KK_SITE + "/kakao-link.html";
 // 아래 상수는 reportTo가 아직 저장된 적 없을 때의 기본값(관리자 명단 — index.html ADMINS와 동일).
 // ※ DB 배정 알림(dbassign)·연결 테스트(kktest)는 이 명단과 무관 — 배정된 팀원 본인에게 발송된다.
 const KK_REPORT_ADMINS = ["백동현", "박지순", "이영현"];
+const TRIP_SEE_ALL = ["백동현"];   // 밤 11시 출장보고에서 지점 전체 출장을 받는 사람(그 외는 자기 하부 계보만 — 2026-11-30 백동현 요청)
 
 function _kkPad(n) { return String(n).padStart(2, "0"); }
 // KST 현재 시각 — 이후 getUTC* 로 읽으면 한국시간이 나온다
@@ -383,24 +384,44 @@ async function _kkTripSend(test) {
   const ids = Object.keys(users).filter((id) => users[id] && users[id].approved && allow.indexOf(String(users[id].member || "")) >= 0);
   if (!ids.length) return { ok: false, error: "수신자 카톡 미연동/미승인: " + allow.join(", ") };
   const fmt = (v) => { const m = String(v || "").match(/T(\d{2}):(\d{2})/); return m ? (m[1] + ":" + m[2]) : "-"; };
-  const head = (test ? "[시험] " : "") + "[출장보고] 내일 " + ndLbl + " 출장 " + todays.length + "건" + (todays.length ? " (출장 인원 " + todays.length + "명)" : " (출장 없음)");
-  const lines = todays.map((t, i) => (i + 1) + ". " + (t.m || "-") + " · " + fmt(t.when) + " · " + (t.place || "-") + " · " + (t.reason || "-") + (t.okBy ? " ✔확인" : ""));
-  // 텍스트 템플릿 200자 제한 준수 — 줄 단위로 200자 이하 조각으로 나눠 최대 5통(dbassign과 동일 안전 규칙)
-  const chunks = [];
-  let curTxt = "";
-  [head].concat(lines).forEach((ln) => {
-    ln = String(ln).slice(0, 190);
-    if ((curTxt + (curTxt ? "\n" : "") + ln).length > 200) { if (curTxt) chunks.push(curTxt); curTxt = ln; }
-    else curTxt += (curTxt ? "\n" : "") + ln;
-  });
-  if (curTxt) chunks.push(curTxt);
-  const sendChunks = chunks.slice(0, 5);
+  // 2026-11-30 백동현 요청: 받는 사람마다 **자기 하부 계보 인원(본인 포함)** 출장만 — TRIP_SEE_ALL(백동현)만 전원.
+  // 계보 = 팀원 mem.belong + 관리자 admov[이름].belong 재귀(인트라넷 _wkmtTeam과 같은 기준, 총무 제외). 나중에 팀장을 받는 사람에 넣어도 같은 규칙.
+  const memArr = Array.isArray(d.mem) ? d.mem : [];
+  const admov = (d.admov && typeof d.admov === "object") ? d.admov : {};
+  const nmKey = (v) => String(v || "").replace(/\s*\(.*?\)\s*/g, "").trim();
+  const teamOf = (leader) => {
+    const team = [leader];
+    const add = (name) => {
+      memArr.forEach((m) => { const n = m && String(m.name || "").trim(); if (n && String(m.belong || "").trim() === name && team.indexOf(n) < 0) { team.push(n); add(n); } });
+      KK_REPORT_ADMINS.forEach((an) => { if (an === "이영현") return; const bl = String(((admov[an] || {}).belong) || "").trim(); if (bl === name && team.indexOf(an) < 0) { team.push(an); add(an); } });
+    };
+    add(leader);
+    return team;
+  };
+  const listFor = (who) => (TRIP_SEE_ALL.indexOf(who) >= 0) ? todays : (() => { const tm = teamOf(who); return todays.filter((t) => tm.indexOf(nmKey(t.m)) >= 0); })();
+  const chunksFor = (list) => {
+    const head = (test ? "[시험] " : "") + "[출장보고] 내일 " + ndLbl + " 출장 " + list.length + "건" + (list.length ? " (출장 인원 " + list.length + "명)" : " (출장 없음)");
+    const lines = list.map((t, i) => (i + 1) + ". " + (t.m || "-") + " · " + fmt(t.when) + " · " + (t.place || "-") + " · " + (t.reason || "-") + (t.okBy ? " ✔확인" : ""));
+    // 텍스트 템플릿 200자 제한 준수 — 줄 단위로 200자 이하 조각으로 나눠 최대 5통(dbassign과 동일 안전 규칙)
+    const chunks = [];
+    let curTxt = "";
+    [head].concat(lines).forEach((ln) => {
+      ln = String(ln).slice(0, 190);
+      if ((curTxt + (curTxt ? "\n" : "") + ln).length > 200) { if (curTxt) chunks.push(curTxt); curTxt = ln; }
+      else curTxt += (curTxt ? "\n" : "") + ln;
+    });
+    if (curTxt) chunks.push(curTxt);
+    return chunks.slice(0, 5);
+  };
   const link = KK_SITE;
   let sent = 0, tokChanged = false;
   const results = [];
   for (const id of ids) {
     const u = users[id] || {};
     const nick = u.nick || ("사용자" + String(id).slice(-4));
+    const myList = listFor(String(u.member || ""));
+    if (!myList.length && !test) { results.push({ nick, ok: true, skip: "하부 인원 내일 출장 없음" }); continue; }
+    const sendChunks = chunksFor(myList);
     const t = await _kkAccessToken(cfg, u);
     if (!t.at) {
       if (t.relink) { u.needsRelink = true; tokChanged = true; }
@@ -417,7 +438,9 @@ async function _kkTripSend(test) {
     if (okAll) { sent++; results.push({ nick, ok: true }); }
   }
   if (tokChanged) await KK_TOK().set({ users }, { merge: true }).catch(() => {});
-  return { ok: sent > 0, sent, results };
+  // 받을 사람 모두 하부 출장이 없어 건너뛴 경우도 성공(재시도 안 함)
+  const allSkip = results.length > 0 && results.every((r) => r.skip);
+  return { ok: sent > 0 || allSkip, sent, results, empty: allSkip || undefined };
 }
 
 // ── 출장보고 (2026-10-27 주말 익일 출장 / 2026-10-30 아침 9시 당일 출장, 사용자 요청) ──
