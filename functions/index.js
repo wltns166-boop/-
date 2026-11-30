@@ -358,8 +358,8 @@ async function _kkSendAll(kind, onlyId) {
   return { ok: sent > 0, sent, results }; // 실적 요약 원문(text)은 응답에 넣지 않음 — 불필요한 노출 방지
 }
 
-// ── 출장 신청 리스트 밤 11시 발송 (2026-08-11) ──
-// 그날 신청된 출장 목록(신청인·일시·장소·사유·확인여부)을 수신자의 카톡 '나와의 채팅'으로 텍스트 발송.
+// ── 밤 11시 출장보고 (2026-08-11 · 2026-11-30부터 내일 출장 인원 — 백동현 요청) ──
+// (옛 설명) 그날 신청된 출장 목록(신청인·일시·장소·사유·확인여부)을 수신자의 카톡 '나와의 채팅'으로 텍스트 발송.
 // 수신자: cfg.tripReportTo(이름 배열) — 미설정 시 기본 백동현·박지순(BM, 출장 확인 담당).
 // 일일보고 자동발송 설정(enabled/sendTime)과 독립 — restKey만 있으면 동작. 빈 배열로 저장하면 끔.
 async function _kkTripSend(test) {
@@ -370,19 +370,21 @@ async function _kkTripSend(test) {
   const users = tok.users || {};
   const d = dataSnap.exists ? (dataSnap.data() || {}) : {};
   const trips = Array.isArray(d.trips) ? d.trips : [];
-  const today = _kkToday();
-  // "오늘 신청" 판정은 신청 시각(ts)의 KST 날짜 우선 — 클라이언트 구버전 td()가 UTC 날짜를 저장해
-  // 새벽 0~9시(KST) 신청의 dt가 하루 전으로 적히던 문제를 서버에서 흡수(2026-08-11 리뷰). dt는 폴백.
-  const kstDateOf = (t) => (t && +t.ts) ? new Date((+t.ts) + 9 * 3600 * 1000).toISOString().slice(0, 10) : String((t && t.dt) || "");
-  const todays = trips.filter((t) => t && kstDateOf(t) === today);
-  if (!todays.length && !test) return { ok: true, sent: 0, empty: true }; // 오늘 신청 없음 — 발송 생략(소음 방지). 시험 발송은 없어도 안내를 보냄
+  // 2026-11-30 백동현 요청: "오늘 신청한 사람"이 아니라 **내일 출장 가는 사람**만(trips[].when 날짜가 KST 내일) — 반려 건 제외, 시각순.
+  // (옛 동작: 신청 시각 ts의 KST 날짜가 오늘인 신청 목록)
+  const nd = new Date(_kkNow().getTime() + 24 * 3600 * 1000);
+  const ndStr = nd.getUTCFullYear() + "-" + _kkPad(nd.getUTCMonth() + 1) + "-" + _kkPad(nd.getUTCDate());
+  const ndLbl = (nd.getUTCMonth() + 1) + "/" + nd.getUTCDate() + "(" + ["일", "월", "화", "수", "목", "금", "토"][nd.getUTCDay()] + ")";
+  const todays = trips.filter((t) => t && !t.rejBy && String(t.when || "").slice(0, 10) === ndStr)
+    .sort((a, b) => String(a.when || "").localeCompare(String(b.when || "")));
+  if (!todays.length && !test) return { ok: true, sent: 0, empty: true }; // 내일 출장 없음 — 발송 생략(소음 방지). 시험 발송은 없어도 안내를 보냄
   const allow = Array.isArray(cfg.tripReportTo) ? cfg.tripReportTo : ["백동현", "박지순"];
   if (!allow.length) return { ok: true, sent: 0, off: true }; // 명단을 빈 배열로 저장 = 기능 끔
   const ids = Object.keys(users).filter((id) => users[id] && users[id].approved && allow.indexOf(String(users[id].member || "")) >= 0);
   if (!ids.length) return { ok: false, error: "수신자 카톡 미연동/미승인: " + allow.join(", ") };
-  const fmt = (v) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? ((+m[2]) + "/" + (+m[3]) + " " + m[4] + ":" + m[5]) : String(v || "-"); };
-  const head = (test ? "[시험] " : "") + "[출장 신청 리스트] " + today.slice(5).replace("-", "/") + " — 오늘 " + todays.length + "건" + (todays.length ? "" : " (신청 없음)") + (todays.filter((t) => t.rejBy).length ? " (반려 " + todays.filter((t) => t.rejBy).length + "건 포함)" : "");
-  const lines = todays.map((t, i) => (i + 1) + ". " + (t.m || "-") + " · " + fmt(t.when) + " · " + (t.place || "-") + " · " + (t.reason || "-") + (t.rejBy ? " ✖반려" : (t.okBy ? " ✔확인" : "")));
+  const fmt = (v) => { const m = String(v || "").match(/T(\d{2}):(\d{2})/); return m ? (m[1] + ":" + m[2]) : "-"; };
+  const head = (test ? "[시험] " : "") + "[출장보고] 내일 " + ndLbl + " 출장 " + todays.length + "건" + (todays.length ? " (출장 인원 " + todays.length + "명)" : " (출장 없음)");
+  const lines = todays.map((t, i) => (i + 1) + ". " + (t.m || "-") + " · " + fmt(t.when) + " · " + (t.place || "-") + " · " + (t.reason || "-") + (t.okBy ? " ✔확인" : ""));
   // 텍스트 템플릿 200자 제한 준수 — 줄 단위로 200자 이하 조각으로 나눠 최대 5통(dbassign과 동일 안전 규칙)
   const chunks = [];
   let curTxt = "";
@@ -1345,7 +1347,7 @@ exports.kakaoDaily = onSchedule(
         console.warn("출장 리스트 발송 실패 — 다음 턴 재시도:", JSON.stringify(tr.results || tr.error));
         await KK_CFG().set({ lastTripSentDate: "" }, { merge: true });
       } else {
-        console.log("출장 리스트 발송:", tr.empty ? "오늘 신청 없음(생략)" : tr.off ? "명단 비움(끔)" : (tr.sent + "명"));
+        console.log("출장 리스트 발송:", tr.empty ? "내일 출장 없음(생략)" : tr.off ? "명단 비움(끔)" : (tr.sent + "명"));
       }
     }
     // ── 아침 9시 당일 출장 인원 보고 (2026-10-30, 사용자 요청) — 일일보고 자동발송 설정과 독립, 대상자는 reportTo ──
