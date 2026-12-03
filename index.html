@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.11.30-1</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.03-1</div>
   </div>
 </div>
 
@@ -5894,7 +5894,7 @@ function logout(){
   // 이전 사용자가 입력한 위임자 주민번호 등 개인정보·자동입력 계정 정보가 남아 보이던 경로 차단
   window._bdrVals=null;
   window._ssVals=null;   // 상속세 계산기 입력(고객 재무정보)도 같은 이유로 리셋(2026-09-15)
-  window._cfBuf=null;   // 상담용지 인쇄 담당자·연락처 입력 리셋(2026-11-18)
+  window._cfBuf=null; window._cfCkCache=null; window._cfPrintBusy=false;   // 상담용지 인쇄 담당자·연락처 입력·체크리스트 앞장 그림 리셋(2026-11-18·12-03)
   window._bcState=null; window._bcCfgTried=0; window._ccState=null; window._ccLoaded=0; try{ ccCfgClose(); var _ccb=g('cc_page_box'); if(_ccb) _ccb.innerHTML=''; }catch(e){} clearTimeout(window._bcPrevT); try{ bcLogoClose(); }catch(e){} try{ var _bcb=g('bc_page_box'); if(_bcb) _bcb.innerHTML=''; }catch(e){}   // 바인더용 증권표지 입력(고객 이름·상품) 리셋(2026-11-18)
   window._ckBuf=null;   // 상담고객체크리스트 담당자·핸드폰 입력도 리셋(2026-10-27)
   window._ckSel=null; window._ckPg=null; try{ if(typeof ckMgrClose==='function') ckMgrClose(); }catch(e){}   // 체크리스트 양식 선택·양식 관리 창(2026-10-30)
@@ -35796,6 +35796,7 @@ window.addEventListener('pagehide',function(){ try{ if((window._msrPh||[]).lengt
 function _cfImg(f){ try{ return new URL('form/'+f, location.href).href; }catch(e){ return 'form/'+f; } }
 function _cfCss(){
   return '*{box-sizing:border-box;margin:0;padding:0}'
+    +'.ckpg img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.ckmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13pt;color:#6a7290;padding:20mm;text-align:center}'
     +'html,body{background:#e9ebf1;font-family:"Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#1b2233;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
     +'@page{size:A4;margin:0}'
     +'.pg{position:relative;width:210mm;height:297mm;margin:0 auto 8mm;background:#fff;overflow:hidden;box-shadow:0 2px 14px rgba(20,30,70,.12)}'
@@ -35846,7 +35847,7 @@ function _cfFoot(v,qr){
     +'<p>'+_esc(CF_BRANCH)+(who?' <b>'+_esc(who)+'</b>':'')+(hp?'<em>H.P</em>'+_esc(hp):'')+'</p>'
     +(qr?'<div class="qr"><img src="'+_esc(_cfImg('msr-qr.png'))+'" alt="" onerror="this.parentNode.style.display=\'none\'"><span>메리츠<br>스캔등록<br>요청</span></div>':'')+'</div>';
 }
-function _cfPages(v){
+function _cfPages(v,ck){   // ck: 앞장을 상담고객체크리스트로 바꿀 때 {img:그림 주소} / {wait:1} / {err:문구} (2026-12-03 백동현)
   var wm='<img class="wm" src="'+_esc(_cfImg('fin-tops.png'))+'" alt="" onerror="this.style.display=\'none\'">';   // FINANCIAL TOPS 로고(백동현 제공) — 파일이 없으면 숨김
   var rows='';
   for(var i=1;i<=6;i++) rows+='<tr><td class="no">'+i+'</td><td></td><td></td><td>–</td><td></td></tr>';
@@ -35864,18 +35865,74 @@ function _cfPages(v){
       +'<tr><td class="lb" style="height:46mm">비 고<small>NOTE</small></td><td class="wr"></td></tr>'
       +'</table></div>'
     +_cfFoot(v,1)+'</div>';
+  if(ck){
+    p1=ck.img?'<div class="pg ckpg"><img src="'+_esc(ck.img)+'" alt=""></div>'
+      :'<div class="pg ckpg"><div class="ckmsg">'+_esc(ck.err||'상담고객체크리스트 양식을 불러오는 중입니다…')+'</div></div>';
+  }
   var p2=v.memo?('<div class="pg">'+wm+'<img class="mlogo" src="'+_esc(_cfImg('incar-logo.png'))+'" alt="">'
     +'<div class="memo"><div class="mt"><i></i>MEMO</div></div>'+_cfFoot(v)+'</div>'):'';
   return p1+p2;
 }
-function _cfDoc(v,forPrint){
+function _cfDoc(v,forPrint,ck){
   var title='상담용지'+(v.nm?' - '+String(v.nm).replace(/[\\/:*?"<>|]/g,'').slice(0,20):'');
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>'+_esc(title)+'</title><style>'+_cfCss()
     +(forPrint?'.tb{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;padding:10px 14px;background:#e9ebf1}.tb button{padding:9px 18px;border:none;border-radius:8px;background:#1f2a5c;color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}':'')
     +(forPrint?'':'html,body{background:transparent}.pg{margin:0 0 8mm}')
     +'</style></head><body>'
     +(forPrint?'<div class="tb"><button onclick="window.print()">인쇄 / PDF 저장</button></div>':'')
-    +_cfPages(v)+'</body></html>';
+    +_cfPages(v,ck)+'</body></html>';
+}
+// ----- 앞장을 상담고객체크리스트로 (2026-12-03 백동현 요청) -----
+// 자료실 각종양식(추가 메뉴 게시판)의 '체크리스트' 분류 양식(쪽 단위 — _ckFormsOf)을 앞장 후보로. 고르면 1쪽 보험 상담 기록지 대신
+// 그 양식 쪽에 담당자(이름)·핸드폰을 체크리스트와 같은 좌표로 채워(PDF → 그림) 넣는다. 뒷면 메모는 그대로. 선택은 메모리(v.front=양식 id)만.
+function _cfCkForms(){
+  var out=[];
+  try{
+    _navCustoms().forEach(function(c){
+      var list=(boards&&Array.isArray(boards[c.id]))?boards[c.id]:[];
+      _bdCats(c.id).forEach(function(cat){
+        if(!_bdIsCk(cat)) return;
+        _ckFormsOf(list,cat.id).forEach(function(f){ f.cfLabel=String(cat.nm||'체크리스트')+' · '+f.label; out.push(f); });
+      });
+    });
+  }catch(e){ console.warn('체크리스트 양식 목록 오류:',e); }
+  return out;
+}
+function _cfFrontOf(v){   // 고른 양식을 지금 목록에서 다시 찾음(그 사이 지워졌으면 기본 앞장으로)
+  if(!v||!v.front) return null;
+  var hit=null; _cfCkForms().forEach(function(f){ if(!hit&&f.id===v.front) hit=f; });
+  if(!hit) v.front='';
+  return hit;
+}
+function _cfFrontSel(v,catId,_in){
+  var forms=_cfCkForms(); _cfFrontOf(v);
+  var o='<option value="">보험 상담 기록지 (기본)</option>'+forms.map(function(f){ return '<option value="'+_esc(f.id)+'"'+(v.front===f.id?' selected':'')+'>'+_esc(f.cfLabel)+'</option>'; }).join('');
+  return '<div style="font-size:12.5px;color:#555;margin-bottom:3px">앞장</div>'
+    +'<select data-cfk="front" data-cfcat="'+_esc(catId)+'" onchange="_cfInput(this)" style="'+_in+';margin-bottom:4px">'+o+'</select>'
+    +'<div style="font-size:11.5px;color:#8a92ac;margin-bottom:10px;line-height:1.5">'+(forms.length?'자료실 › 각종양식의 상담고객체크리스트로 바꿀 수 있습니다(담당자·핸드폰 자동 기입).':'상담고객체크리스트 양식이 아직 없습니다.')+'</div>';
+}
+async function _cfCkImg(f,v,scale){   // 양식 그 쪽에 담당자·핸드폰을 채운 1쪽 PDF → JPEG 주소. 같은 값이면 캐시
+  var nm=String(v.nm||'').trim(), hp=String(v.hp||'').trim();
+  var key=[f.id,f.u,f.co?JSON.stringify(f.co):'',nm,hp,scale].join('|');
+  var C=window._cfCkCache=window._cfCkCache||{};
+  if(C[key]) return C[key];
+  var doc=await PDFLib.PDFDocument.load((await _ckBufOf(f.u)).slice(0)), pages=doc.getPages();
+  if(f.pg>pages.length) throw new Error('PDF에 '+f.pg+'쪽이 없습니다.');
+  var co=f.co||await _ckCoords(f.u,f.pg), pg=pages[f.pg-1], items=_ckCoItems(co), vals={mgr:nm,hp:hp};
+  for(var j=0;j<items.length;j++){ var it=items[j]; await _sdDtx(pg,doc,String(vals[it.k]||''),it.x,it.y,it.fs,it.w); }
+  var out=await PDFLib.PDFDocument.create(), cp=await out.copyPages(doc,[f.pg-1]); out.addPage(cp[0]);
+  var bytes=await out.save();
+  var pdf=await pdfjsLib.getDocument({data:bytes}).promise, url;
+  try{
+    var page=await pdf.getPage(1), vp=page.getViewport({scale:scale||2}), cv=document.createElement('canvas');
+    cv.width=Math.round(vp.width); cv.height=Math.round(vp.height);
+    var cx=cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height);
+    await page.render({canvasContext:cx,viewport:vp}).promise;
+    url=cv.toDataURL('image/jpeg',.92);
+  }finally{ try{ pdf.destroy(); }catch(e){} }
+  if(Object.keys(C).length>6) window._cfCkCache=C={};
+  C[key]=url;
+  return url;
 }
 function _cfArgs(name,catId){ return {an:_esc(JSON.stringify(String(name))),ac:_esc(JSON.stringify(String(catId)))}; }
 function _cfPanelHtml(name,cat){
@@ -35889,6 +35946,7 @@ function _cfPanelHtml(name,cat){
       +lb('이름')+inp('nm','담당자 이름',20)
       +lb('직함 <span style="color:#8a92ac">(지점장·팀장 등, 비워도 됨)</span>')+inp('ttl','예: 지점장',10)
       +lb('핸드폰')+inp('hp','010-0000-0000',13,' inputmode="tel"')
+      +_cfFrontSel(v,cat.id,_in)
       +'<label style="display:flex;align-items:center;gap:7px;font-size:13.5px;color:#222;margin:2px 0 8px;cursor:pointer"><input type="checkbox" data-cfk="memo" data-cfcat="'+_esc(cat.id)+'" onchange="_cfInput(this)"'+(v.memo?' checked':'')+' style="width:16px;height:16px;margin:0">뒷면 메모 쪽도 함께 인쇄</label>'
       +'<div style="font-size:11.5px;color:#8a92ac;margin-bottom:12px;line-height:1.5">내 계정 정보로 자동 입력됩니다. 고쳐서 인쇄해도 저장되지는 않습니다. 아래 띠에 이름·연락처가 들어갑니다.</div>'
       +'<button class="bp bnv" onclick="cfPrint('+A.an+','+A.ac+')" style="width:100%;padding:10px 14px;font-size:14px;font-weight:700"><i class="ti ti-printer"></i> 인쇄 / PDF 저장</button>'
@@ -35908,11 +35966,16 @@ function _cfPrevDraw(catId){
   } else {
     fr.parentNode.style.height=H+'px'; fr.style.height=Math.ceil(H/sc)+'px'; fr.style.transform='scale('+sc+')';
   }
-  fr.srcdoc=_cfDoc(v,false);
+  var fm=_cfFrontOf(v), seq=window._cfPrevSeq=(window._cfPrevSeq||0)+1;
+  if(!fm){ fr.srcdoc=_cfDoc(v,false); return; }
+  fr.srcdoc=_cfDoc(v,false,{wait:1});
+  _cfCkImg(fm,v,1.6).then(function(u){ if(seq===window._cfPrevSeq) fr.srcdoc=_cfDoc(v,false,{img:u}); })
+    .catch(function(e){ console.warn('상담용지 앞장(체크리스트) 미리보기 실패:',e); if(seq===window._cfPrevSeq) fr.srcdoc=_cfDoc(v,false,{err:'체크리스트 양식을 불러오지 못했습니다: '+(e.message||e)}); });
 }
 function _cfInput(el){
   var cid=el.getAttribute('data-cfcat'), k=el.getAttribute('data-cfk'), v=_cfGetVals(cid);
   if(k==='memo') v.memo=el.checked?1:0;
+  else if(k==='front') v.front=String(el.value||'');
   else {
     if(k==='hp'){ var f=_bdrFmtPhoneStr(el.value); if(f!==el.value) el.value=f; }
     v[k]=el.value; v._f=1;   // 직접 고친 뒤엔 자동 채움이 덮지 않게
@@ -35941,12 +36004,22 @@ function rCfPrint(){
   box.innerHTML=_cfPanelHtml('page',{id:'page',nm:'상담용지'});
   _cfPrevDraw('page');
 }
-function cfPrint(name,catId){
-  var v=_cfGetVals(catId);
+async function cfPrint(name,catId){
+  if(window._cfPrintBusy){ toast('인쇄 준비 중입니다. 잠시만 기다려주세요.'); return; }
+  var v=_cfGetVals(catId), fm=_cfFrontOf(v);
   var w=window.open('','_blank');
   if(!w){ toast('팝업이 차단되었습니다. 브라우저에서 팝업을 허용한 뒤 다시 눌러주세요.'); return; }
+  var ck=null;
+  if(fm){   // 앞장 = 상담고객체크리스트 — 담당자·핸드폰을 채운 그 쪽을 고화질 그림으로(새 탭은 위에서 먼저 열어 둠)
+    window._cfPrintBusy=true;
+    try{ w.document.write('<p style="font-family:sans-serif;padding:30px;color:#555">상담고객체크리스트를 준비하는 중입니다…</p>'); w.document.close(); }catch(e){}
+    try{ ck={img:await Promise.race([_cfCkImg(fm,v,3),new Promise(function(_r,rj){ setTimeout(function(){ rj(new Error('시간 초과(40초)')); },40000); })])}; }
+    catch(e){ try{ w.close(); }catch(_e){} toast('체크리스트 양식을 불러오지 못했습니다: '+(e.message||e)); return; }
+    finally{ window._cfPrintBusy=false; }
+    if(w.closed) return;
+  }
   try{
-    w.document.write(_cfDoc(v,true)); w.document.close();
+    w.document.open(); w.document.write(_cfDoc(v,true,ck)); w.document.close();
     var done=false, go=function(){ if(done) return; done=true; try{ w.focus(); w.print(); }catch(e){} };
     var imgs=Array.prototype.slice.call(w.document.images), left=imgs.length;
     if(!left) setTimeout(go,300);
