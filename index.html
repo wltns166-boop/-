@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.07-1</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.07-2</div>
   </div>
 </div>
 
@@ -5238,6 +5238,7 @@ async function loadFromFirestore(){
     if(Array.isArray(d.dsnap)&&d.dsnap.length){ dsnap=d.dsnap; try{ localStorage.setItem('tops_dsnap',JSON.stringify(dsnap)); }catch(e){} }
     if(d.drcfg&&typeof d.drcfg==='object'&&!Array.isArray(d.drcfg)){ drCfg=d.drcfg; try{ localStorage.setItem('tops_drcfg',JSON.stringify(drCfg)); }catch(e){} }
     window._fsLoaded=true; // 클라우드 데이터 수신 완료 표시 — 이 전에는 dsnap 기록 금지(이력 덮어쓰기 방지)
+    try{ setTimeout(function(){ try{ _claimResumeUploads(); }catch(e){} }, 6000); }catch(e){}   // 멈춘 청구 서류 업로드·생성 이어서(본인 건, 세션 1회)
     // 지점일정(cal): 클라우드 → 메모리·로컬. 클라우드에 아직 없으면(과거엔 로컬 전용이었음)
     //   관리자 기기의 기존 로컬 일정을 1회 업로드해 팀 전체에 공유(마이그레이션).
     if(Array.isArray(d.cal)){ window._calEvents=d.cal; try{ localStorage.setItem('tops_cal',JSON.stringify(d.cal)); }catch(e){} }
@@ -5861,6 +5862,7 @@ function login(){
   });
 }
 function logout(){
+  window._claimResumeDone=false;
   try{ _ibClear(); }catch(e){}   // 일상배상 경위서 입력(고객 개인정보) 비움
   try{ _vpFix(0); }catch(e){}
   window._mfSelMap={};
@@ -38695,6 +38697,7 @@ function _claimMine(c){ return !!(c&&(_seeAll()||(cu&&c.agent&&c.agent===cu.name
 function rClaimApply(){
   _reloadClaims();
   _claimsPkgSweep(); // 목록에 없는 id의 고아 PDF 캐시 청소(클라우드 수신 후 세션 1회)
+  if(window._fsLoaded&&!window._claimResumeDone) setTimeout(_claimResumeUploads, 1500); // 멈춘 업로드·생성 이어서(세션 1회)
   // 별도 저장된 packagePDF 로드
   claims.forEach(function(c,i){
     if(!c.packagePDF){ try{ c.packagePDF=localStorage.getItem('tops_pkg_'+i)||''; }catch(e){} }
@@ -39262,6 +39265,7 @@ document.addEventListener('paste', function(e){
 function saveClaim(){
   var name=(g('claim_cust_name')||{value:''}).value.trim();
   if(!name){toast('계약자 고객명을 입력하세요.');return;}
+  if(!document.querySelector('input[name="claim_ins"]:checked')){toast('청구할 보험사를 하나 이상 선택하세요. (보험사가 없으면 청구파일을 만들 수 없습니다)');return;}
   var wrap=g('claim_form_wrap');
   // 붙여넣기·업로드 사진이 아직 JPEG 변환 중이면 저장 보류 — 변환 완료 전 저장으로 첨부가 빠지는 레이스 방지
   if(wrap&&wrap._imgBusy){ toast('사진 등록(변환) 중입니다. 잠시 후 다시 [저장]을 눌러주세요.'); return; }
@@ -39406,9 +39410,9 @@ function saveClaim(){
   // 돌리지 않고 이 생성을 기다렸다가 바로 연다(_ensureClaimPkg).
   var _genId=obj.id;
   window._claimGenRun=window._claimGenRun||{};
-  var _genP=new Promise(function(r){ setTimeout(r,100); }).then(function(){ return generateClaimPackage(savedIdx); });
+  var _genP=new Promise(function(r){ setTimeout(r,100); }).then(function(){ _claimBgSet(_genId+'#g','청구파일 생성'); return generateClaimPackage(savedIdx); });
   window._claimGenRun[_genId]=_genP;
-  _genP.then(function(ok){
+  _genP.then(function(ok){ _claimBgSet(_genId+'#g',''); return ok; },function(e){ _claimBgSet(_genId+'#g',''); throw e; }).then(function(ok){
     rClaimApply();
     if(g('claim_status_tb')) rClaimStatus();
     if(ok) toast('청구파일 생성 완료!');
@@ -40966,20 +40970,22 @@ async function _claimAttachStore(c, opt){
       return {u:await ref.getDownloadURL(), n:name||''};
     };
     var urls={files:[], ins:[]};
-    var fl=c.files||[];
-    for(var i=0;i<fl.length;i++){
-      var f=fl[i];
-      if(f&&typeof f.data==='string'&&f.data.startsWith('data:')){
-        try{ urls.files.push(await up(f.data, f.name, 'f', i)); }catch(e){ console.warn('attach 업로드 실패:', f.name, e); }
+    var fl=c.files||[], il=c.insFiles||[];
+    // 3개씩 동시에 올림(옛: 한 장씩 차례로 — 30장 넘는 건은 수 분 걸려 그 사이 창을 닫으면 아무것도 기록되지 않았음, 2026-12-07 실사고)
+    var jobs=[];
+    fl.forEach(function(f,i){ if(f&&typeof f.data==='string'&&f.data.startsWith('data:')) jobs.push({t:'f',i:i,d:f.data,n:f.name}); });
+    il.forEach(function(s,k){ if(typeof s==='string'&&s.startsWith('data:')) jobs.push({t:'i',i:k,d:s,n:''}); });
+    var res=new Array(jobs.length), next=0, doneN=0;
+    _claimBgSet(c.id, '서류 업로드 0/'+jobs.length);
+    var worker=async function(){
+      while(next<jobs.length){
+        var jb=jobs[next++], at=next-1;
+        try{ res[at]=await up(jb.d, jb.n, jb.t, jb.i); }catch(e){ console.warn('attach 업로드 실패:', jb.n, e); }
+        doneN++; _claimBgSet(c.id, '서류 업로드 '+doneN+'/'+jobs.length);
       }
-    }
-    var il=c.insFiles||[];
-    for(var k=0;k<il.length;k++){
-      var s=il[k];
-      if(typeof s==='string'&&s.startsWith('data:')){
-        try{ urls.ins.push(await up(s, '', 'i', k)); }catch(e){ console.warn('insFile 업로드 실패:', e); }
-      }
-    }
+    };
+    await Promise.all([worker(),worker(),worker()]);
+    jobs.forEach(function(jb,at){ if(res[at]) (jb.t==='f'?urls.files:urls.ins).push(res[at]); });
     if(!urls.files.length&&!urls.ins.length) return;
     // 업로드 동안 _reloadClaims 등으로 claims 배열 객체가 교체됐을 수 있음 —
     // 잡고 있던 옛 객체(고아)에 기록하면 유실되므로, id로 현재 배열의 실제 객체를 찾아 기록
@@ -41002,6 +41008,63 @@ async function _claimAttachStore(c, opt){
     try{ cur.attachMeta=Object.assign({},cur.attachMeta||{},{f:fin.files.length||(+(cur.attachMeta||{}).f||0), ins:fin.ins.length||(+(cur.attachMeta||{}).ins||0)}); }catch(e){}
     _persistClaims();
   }catch(e){ console.warn('claim attach store err:', e); }
+  finally{ _claimBgSet(c&&c.id, ''); }
+}
+
+// ===== 청구 서류 업로드·청구파일 생성 진행 표시 (2026-12-07) =====
+// 실사고: 저장 뒤 백그라운드 업로드가 끝나기 전에 창을 닫거나 새로고침하면 원본 보관(attachUrls)·공유본(pkgUrls)이
+//   하나도 기록되지 않아 다른 기기(총무)에서 청구파일이 열리지 않았음(클라우드 확인 6건 — 업로드가 몇 장에서 멈춤).
+//   진행 중에는 화면 아래 띠로 알리고, 창 닫기·새로고침 때 브라우저 경고를 띄운다.
+function _claimBgSet(id, msg){
+  try{
+    if(!id) return;
+    var m=window._claimBgJobs=window._claimBgJobs||{};
+    if(msg) m[id]=msg; else delete m[id];
+    var keys=Object.keys(m), bar=document.getElementById('claim_bg_bar');
+    if(!keys.length){ if(bar) bar.remove(); return; }
+    if(!bar){
+      bar=document.createElement('div'); bar.id='claim_bg_bar';
+      bar.style.cssText='position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:100003;background:#1f2a5c;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:92vw;text-align:center;pointer-events:none';
+      document.body.appendChild(bar);
+    }
+    bar.textContent='⏳ 청구 서류 클라우드 저장 중 ('+m[keys[0]]+(keys.length>1?' 외 '+(keys.length-1)+'건':'')+') — 끝날 때까지 창을 닫거나 새로고침하지 마세요';
+  }catch(e){}
+}
+window.addEventListener('beforeunload', function(e){
+  try{ if(window._claimBgJobs&&Object.keys(window._claimBgJobs).length){ e.preventDefault(); e.returnValue=''; } }catch(err){}
+});
+// 담당자 기기에서 멈춘 업로드·생성 이어서 하기 — 클라우드 수신 뒤 세션 1회.
+//   본인 접수 건 중 원본 서류가 있어야 하는데(attachMeta) 보관본·공유본이 비었고 이 기기에 원본이 남아 있으면 다시 올리고 생성.
+async function _claimResumeUploads(){
+  try{
+    if(!window._fsLoaded||window._claimResumeDone||!cu) return; window._claimResumeDone=true;
+    _reloadClaims();
+    var todo=[];
+    (claims||[]).forEach(function(c){
+      if(!c||!c.id||c.agent!==cu.name) return;
+      if(!(c.insurerList||[]).length) return;   // 보험사 없는 건은 만들 수 없음
+      var am=c.attachMeta||{}, need=((+am.f||0)+(+am.ins||0))>0;
+      var hasLocal=(c.files||[]).some(function(f){ return f&&typeof f.data==='string'&&f.data.indexOf('data:')===0; })
+        ||(c.insFiles||[]).some(function(x){ return typeof x==='string'&&x.indexOf('data:')===0; });
+      var noAtt=need&&!(((c.attachUrls||{}).files||[]).length||((c.attachUrls||{}).ins||[]).length);
+      var noPkg=!Object.keys(c.pkgUrls||{}).length;
+      if((noAtt&&hasLocal)||(noPkg&&(hasLocal||!need||!noAtt))) todo.push({id:c.id, att:noAtt&&hasLocal, pkg:noPkg});
+    });
+    for(var t=0;t<todo.length;t++){
+      var it=todo[t], c=null, idx=-1;
+      (claims||[]).forEach(function(x,i){ if(x&&x.id===it.id){ c=x; idx=i; } });
+      if(!c||(window._claimGenRun&&window._claimGenRun[it.id])) continue;
+      if(it.att) await _claimAttachStore(c, {});
+      if(it.pkg){
+        idx=-1; (claims||[]).forEach(function(x,i){ if(x&&x.id===it.id) idx=i; });
+        if(idx<0) continue;
+        _claimBgSet(it.id, '청구파일 생성');
+        try{ await generateClaimPackage(idx); }catch(e){ console.warn('resume gen err', e); }
+        finally{ _claimBgSet(it.id, ''); }
+      }
+    }
+    if(todo.length){ try{ rClaimApply(); if(g('claim_status_tb')) rClaimStatus(); }catch(e){} }
+  }catch(e){ console.warn('claim resume err', e); }
 }
 
 // ===== 청구 패키지 PDF 생성 =====
