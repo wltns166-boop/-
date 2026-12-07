@@ -40958,6 +40958,7 @@ async function _claimAttachStore(c, opt){
   try{
     if(!c||!c.id) return;
     if(typeof firebase==='undefined'||!firebase.storage) return;
+    _claimBgSet(c.id, '서류 업로드 준비');   // 첫 await 전에 표시 — 이어하기(_claimResumeUploads)가 같은 건을 겹쳐 올리지 않게(리뷰)
     try{ if(window._fbAuthReady) await window._fbAuthReady; }catch(e){}
     if(firebase.auth&&!(firebase.auth().currentUser)){ try{ await firebase.auth().signInAnonymously(); }catch(e){} }
     var up=async function(dataUrl, name, tag, i){
@@ -40966,7 +40967,8 @@ async function _claimAttachStore(c, opt){
       var mime=dataUrl.slice(5).split(';')[0]||'application/octet-stream';
       var ext=mime==='application/pdf'?'pdf':(mime==='image/png'?'png':'jpg');
       var ref=firebase.storage().ref('claim_packages/attach/'+c.id+'/'+tag+i+'_'+Date.now()+'.'+ext);
-      await ref.put(u8,{contentType:mime});
+      // 응답 없는 업로드(오프라인 등)가 진행 띠·닫기 경고를 영원히 붙잡지 않게 120초 상한(리뷰)
+      var _upT; await Promise.race([ref.put(u8,{contentType:mime}), new Promise(function(_,rj){ _upT=setTimeout(function(){ rj(new Error('upload timeout')); },120000); })]).finally(function(){ clearTimeout(_upT); });
       return {u:await ref.getDownloadURL(), n:name||''};
     };
     var urls={files:[], ins:[]};
@@ -40976,6 +40978,7 @@ async function _claimAttachStore(c, opt){
     fl.forEach(function(f,i){ if(f&&typeof f.data==='string'&&f.data.startsWith('data:')) jobs.push({t:'f',i:i,d:f.data,n:f.name}); });
     il.forEach(function(s,k){ if(typeof s==='string'&&s.startsWith('data:')) jobs.push({t:'i',i:k,d:s,n:''}); });
     var res=new Array(jobs.length), next=0, doneN=0;
+    if(!jobs.length) return;
     _claimBgSet(c.id, '서류 업로드 0/'+jobs.length);
     var worker=async function(){
       while(next<jobs.length){
@@ -41048,16 +41051,24 @@ async function _claimResumeUploads(){
         ||(c.insFiles||[]).some(function(x){ return typeof x==='string'&&x.indexOf('data:')===0; });
       var noAtt=need&&!(((c.attachUrls||{}).files||[]).length||((c.attachUrls||{}).ins||[]).length);
       var noPkg=!Object.keys(c.pkgUrls||{}).length;
-      if((noAtt&&hasLocal)||(noPkg&&(hasLocal||!need||!noAtt))) todo.push({id:c.id, att:noAtt&&hasLocal, pkg:noPkg});
+      // 최근 60일 접수 건만(옛 건을 세션마다 다시 만들며 실패 토스트가 반복되지 않게), 서류 없는 건·원본도 보관본도 없는 건 제외(리뷰)
+      var rd=String(c.regDate||'').replace(/\./g,'-'), rt=Date.parse(rd.length>=10?rd.slice(0,10):'');
+      if(!(rt>Date.now()-60*864e5)) return;
+      if(!need) return;
+      var hasAtt=!noAtt;
+      if((noAtt&&hasLocal)||(noPkg&&(hasLocal||hasAtt))) todo.push({id:c.id, att:noAtt&&hasLocal, pkg:noPkg});
     });
     for(var t=0;t<todo.length;t++){
       var it=todo[t], c=null, idx=-1;
       (claims||[]).forEach(function(x,i){ if(x&&x.id===it.id){ c=x; idx=i; } });
-      if(!c||(window._claimGenRun&&window._claimGenRun[it.id])) continue;
+      if(!c||(window._claimGenRun&&window._claimGenRun[it.id])||(window._claimBgJobs&&(window._claimBgJobs[it.id]||window._claimBgJobs[it.id+'#g']))) continue;
       if(it.att) await _claimAttachStore(c, {});
       if(it.pkg){
         idx=-1; (claims||[]).forEach(function(x,i){ if(x&&x.id===it.id) idx=i; });
         if(idx<0) continue;
+        // 보관본이 접수 서류 수보다 모자라면(업로드 일부 실패) 반쪽 청구파일을 공유하지 않음 — 다음 접속 때 다시 시도(리뷰)
+        var cx=claims[idx], amx=cx.attachMeta||{}, aux=cx.attachUrls||{};
+        if(((aux.files||[]).length+(aux.ins||[]).length)<((+amx.f||0)+(+amx.ins||0))){ toast('청구 서류 일부를 아직 올리지 못했습니다 — 인터넷 연결을 확인해 주세요(다음 접속 때 다시 시도합니다).'); continue; }
         _claimBgSet(it.id, '청구파일 생성');
         try{ await generateClaimPackage(idx); }catch(e){ console.warn('resume gen err', e); }
         finally{ _claimBgSet(it.id, ''); }
