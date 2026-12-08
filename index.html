@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.08-1</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.08-2</div>
   </div>
 </div>
 
@@ -28837,6 +28837,19 @@ function _abWhoList(){
     .forEach(function(m){ var k='c_'+m.code; if(!seen[k]){ seen[k]=1; out.push({k:k,nm:m.name}); } });
   return out;
 }
+// 마켓 권역 표시(v2026.12.08-2, 백동현 요청): 지역 글자의 앞 두 낱말로 수도권/충청권만 알려 줌(주소 자체는 가림)
+var _AB_RG_SU=/^(서울|경기|인천|수원|성남|고양|용인|부천|안산|안양|남양주|화성|평택|의정부|시흥|파주|김포|광명|군포|하남|오산|이천|안성|의왕|양주|구리|포천|동두천|과천|여주|양평|가평|연천|수도권)/;
+var _AB_RG_CC=/^(충북|충남|충청|대전|세종|천안|아산|당진|서산|공주|보령|논산|계룡|홍성|예산|태안|서천|부여|청양|금산|청주|충주|제천|음성|진천|괴산|증평|보은|옥천|영동|단양)/;
+function _abRegion(rg){
+  var w=String(rg||'').trim().split(/\s+/).slice(0,2);
+  for(var i=0;i<w.length;i++){ if(_AB_RG_SU.test(w[i])) return '수도권'; if(_AB_RG_CC.test(w[i])) return '충청권'; }
+  return '';
+}
+function _abRgBadge(rg){
+  var r=_abRegion(rg);
+  if(!r) return '<span class="absub">기타</span>';
+  return '<span style="display:inline-block;padding:2px 9px;border-radius:10px;font-size:12px;font-weight:700;'+(r==='수도권'?'background:#e3ecff;color:#1f4fbf':'background:#e2f5ea;color:#1a7a45')+'">'+r+'</span>';
+}
 function _abMask(n){ n=String(n||'').trim(); return n?n.charAt(0)+'oo':'-'; }
 function _abYm(ts){ var d=new Date(+ts||0); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
 function _abDt(ts){ if(!ts) return '-'; var d=new Date(+ts); return d.getFullYear()+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+String(d.getDate()).padStart(2,'0'); }
@@ -29068,11 +29081,11 @@ function rAbMarket(){
     if(seq!==window._abSeqM) return;
     var a=_abDocs(snap).sort(function(x,y){ return (y.lTs||0)-(x.lTs||0); });
     if(!a.length){ box.innerHTML='<div class="abempty">마켓에 올라온 디비가 없습니다.</div>'; return; }
-    box.innerHTML='<div class="absub" style="margin-bottom:8px">총 '+a.length+'건</div><table class="dt abdt"><thead><tr><th style="width:44px"><input type="checkbox" onclick="_abChkAll(this)" title="전체 선택"></th><th>성함</th><th>기존담당자</th><th>수급일</th><th>등록일</th>'+(adm?'<th class="ao">관리</th>':'')+'</tr></thead><tbody>'
+    box.innerHTML='<div class="absub" style="margin-bottom:8px">총 '+a.length+'건</div><table class="dt abdt"><thead><tr><th style="width:44px"><input type="checkbox" onclick="_abChkAll(this)" title="전체 선택"></th><th>성함</th><th>권역</th><th>기존담당자</th><th>수급일</th><th>등록일</th>'+(adm?'<th class="ao">관리</th>':'')+'</tr></thead><tbody>'
       +a.map(function(o){
         var mine=o.ok===me.k;
         return '<tr data-abid="'+_alertEsc(o.id)+'"><td>'+(mine?'<span class="absub">내 디비</span>':'<input type="checkbox" class="abchk">')+'</td>'
-          +'<td style="font-weight:700">'+_esc(_abMask(o.nm))+'</td><td>'+_esc(o.owner||'-')+'</td><td>'+_esc(o.sd||'-')+'</td><td>'+_abDt(o.lTs)+'</td>'
+          +'<td style="font-weight:700">'+_esc(_abMask(o.nm))+'</td><td>'+_abRgBadge(o.rg)+'</td><td>'+_esc(o.owner||'-')+'</td><td>'+_esc(o.sd||'-')+'</td><td>'+_abDt(o.lTs)+'</td>'
           +(adm?'<td><button class="abbtn sm del" onclick="abAdmDel(this)">내리기</button></td>':'')+'</tr>';
       }).join('')+'</tbody></table>';
   }).catch(function(e){ if(seq===window._abSeqM) box.innerHTML='<div class="abempty">불러오지 못했습니다: '+_esc(e&&e.message||e)+'</div>'; });
