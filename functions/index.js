@@ -319,6 +319,37 @@ async function _kkAccessToken(cfg, u) {
   return { at: upd.at, upd };
 }
 
+// ── 카톡 연동 유지 (2026-12-08 — 7/30 연동한 우재균·윤성민·방정식·임예린·구지원이 그동안 받은 메시지가 없어
+//    리프레시 토큰이 만료(expired_or_invalid_refresh_token)돼 하부 계보 보고를 못 받은 사고) ──
+// 카카오 리프레시 토큰은 2개월 유효, 만료 1개월 안쪽에서 갱신하면 새로 발급된다 → 승인된 연동 계정 전부를
+// 일주일에 한 번 갱신해 두면 메시지를 오래 안 받은 사람도 만료되지 않는다. 하루 1회, 갱신한 지 7일 지난 계정만.
+async function _kkKeepAlive() {
+  const [cfgSnap, tokSnap] = await Promise.all([KK_CFG().get(), KK_TOK().get()]);
+  const cfg = cfgSnap.exists ? (cfgSnap.data() || {}) : {};
+  if (!cfg.restKey) return { n: 0 };
+  const users = (tokSnap.exists ? (tokSnap.data() || {}) : {}).users || {};
+  const now = Date.now(), out = [];
+  let changed = false;
+  for (const id of Object.keys(users)) {
+    const u = users[id];
+    if (!u || !u.approved || u.needsRelink || !u.rt) continue;
+    if (u.kaTs && now - u.kaTs < 7 * 24 * 3600 * 1000) continue;
+    const r = await _kkForm("https://kauth.kakao.com/oauth/token", {
+      grant_type: "refresh_token", client_id: cfg.restKey, client_secret: cfg.clientSecret, refresh_token: u.rt
+    });
+    if (r.ok && r.data.access_token) {
+      u.at = r.data.access_token; u.atExp = now + (r.data.expires_in || 21600) * 1000;
+      if (r.data.refresh_token) u.rt = r.data.refresh_token;
+      u.kaTs = now; changed = true; out.push((u.member || id) + ":ok");
+    } else {
+      if (r.status === 400 || r.status === 401) { u.needsRelink = true; changed = true; }
+      out.push((u.member || id) + ":" + (r.data.error || r.status));
+    }
+  }
+  if (changed) await KK_TOK().set({ users }, { merge: true });
+  return { n: out.length, out };
+}
+
 // 연동된 전원(또는 onlyId 한 명)에게 발송. kind: 'auto' | 'test'
 async function _kkSendAll(kind, onlyId) {
   const [cfgSnap, tokSnap] = await Promise.all([KK_CFG().get(), KK_TOK().get()]);
@@ -1544,6 +1575,12 @@ exports.kakaoDaily = onSchedule(
           console.log("미작성 보고(" + kind + "):", rr.empty ? "대상 없음" : ("미작성 " + rr.miss + "/" + rr.total));
         }
       }
+    }
+    // ── 카톡 연동 유지(하루 1회, 새벽 4시 이후) ──
+    if (_kkHm() >= "04:00" && cfg.lastKeepDate !== today && cfg.restKey) {
+      await KK_CFG().set({ lastKeepDate: today }, { merge: true });
+      try { const ka = await _kkKeepAlive(); if (ka.n) console.log("카톡 연동 유지:", ka.out.join(", ")); }
+      catch (e) { console.warn("카톡 연동 유지 실패:", String((e && e.message) || e)); }
     }
     // ── 시책표 자동 공지 등록 (2026-11-02) — 07~23시에만, 다른 발송과 독립 ──
     if (_kkHm() >= "07:00" && _kkHm() < "23:00") {
