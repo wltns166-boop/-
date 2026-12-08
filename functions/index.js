@@ -534,6 +534,104 @@ async function _kkTripDaySend(offsetDays) {
   return { ok: sent > 0 || allSkip, sent, results, n: list.length };
 }
 
+// ── 주마감·사업계획서 미작성자 보고 (2026-12-08 백동현 요청) ──
+// 주마감: 매주 월요일 10:00(KST) — 지난주(월요일 키) 주마감 보고를 안 쓴 사람.
+// 사업계획서: 매달 1일 10:00(KST) — 이번 달 사업계획서를 안 낸 사람(제출 원칙 매달 1일).
+// 대상은 인트라넷 미작성 알림(_remTarget)과 같은 기준: 작성대상자 명단(wcwriters / bizplan.writers)이 있으면 그 명단,
+// 없으면 사용정지 아닌 팀원. 관리자(ADMINS·admov)는 제외. 받는 사람은 REM_REPORT_TO(백동현)만.
+const REM_REPORT_TO = ["백동현"];
+function _remPlain(n) { return String(n || "").replace(/\s*\(.*\)\s*$/, "").trim(); }
+function _remTargets(d, list) {
+  const mem = Array.isArray(d.mem) ? d.mem : [];
+  const adm = {};
+  KK_REPORT_ADMINS.concat(Object.keys(d.admov || {})).forEach((n) => { adm[_remPlain(n)] = 1; });
+  const susp = {};
+  mem.forEach((m) => { if (m && m.suspended) susp[_remPlain(m.name)] = 1; });
+  let names = (Array.isArray(list) && list.length) ? list.map(_remPlain) : mem.filter((m) => m && !m.suspended).map((m) => _remPlain(m.name));
+  const seen = {};
+  return names.filter((n) => n && !adm[n] && !susp[n] && !seen[n] && (seen[n] = 1));
+}
+function _remBizYm(s, nowK) {
+  if (s && typeof s.ym === "string" && /^\d{4}-\d{2}$/.test(s.ym)) return s.ym;
+  const k = new Date((+s.ts || Date.now()) + 9 * 3600 * 1000);
+  let y = k.getUTCFullYear(), m = k.getUTCMonth() + 1;
+  const fm = s && s.form && +s.form.month;
+  if (fm >= 1 && fm <= 12) { if (fm < m - 6) y += 1; else if (fm > m + 6) y -= 1; m = fm; }
+  return y + "-" + _kkPad(m);
+}
+// kind: 'wc' | 'biz'
+async function _kkRemSend(kind) {
+  const [cfgSnap, tokSnap, dataSnap] = await Promise.all([KK_CFG().get(), KK_TOK().get(), KK_DATA().get()]);
+  const cfg = cfgSnap.exists ? (cfgSnap.data() || {}) : {};
+  if (!cfg.restKey) return { ok: false, error: "no restKey" };
+  const users = (tokSnap.exists ? (tokSnap.data() || {}) : {}).users || {};
+  const d = dataSnap.exists ? (dataSnap.data() || {}) : {};
+  const now = _kkNow();
+  let head, miss, total;
+  if (kind === "wc") {
+    // 지난주 월요일 키(오늘이 월요일이므로 7일 전)
+    const dow = now.getUTCDay(), back = (dow === 0 ? 6 : dow - 1) + 7;
+    const pm = new Date(now.getTime() - back * 24 * 3600 * 1000);
+    const pk = pm.getUTCFullYear() + "-" + _kkPad(pm.getUTCMonth() + 1) + "-" + _kkPad(pm.getUTCDate());
+    const pe = new Date(pm.getTime() + 6 * 24 * 3600 * 1000);
+    const tg = _remTargets(d, d.wcwriters);
+    const wc = Array.isArray(d.wclose) ? d.wclose : [];
+    const done = {};
+    wc.forEach((r) => { if (r && r.week === pk) done[_remPlain(r.m)] = 1; });
+    miss = tg.filter((n) => !done[n]); total = tg.length;
+    head = "[주마감 미작성 보고] " + (pm.getUTCMonth() + 1) + "/" + pm.getUTCDate() + "~" + (pe.getUTCMonth() + 1) + "/" + pe.getUTCDate() + " 주";
+  } else {
+    const ym = _kkYm();
+    const bp = d.bizplan || {};
+    const tg = _remTargets(d, bp.writers);
+    const done = {};
+    (Array.isArray(bp.subs) ? bp.subs : []).forEach((s) => { if (s && _remBizYm(s) === ym) done[_remPlain(s.m)] = 1; });
+    miss = tg.filter((n) => !done[n]); total = tg.length;
+    head = "[사업계획서 미제출 보고] " + (+ym.slice(5)) + "월 (제출 기한 매월 1일)";
+  }
+  if (!total) return { ok: true, sent: 0, empty: true };
+  const lines = miss.length
+    ? ["미작성 " + miss.length + "명 / 대상 " + total + "명", miss.join(", ")]
+    : ["대상 " + total + "명 전원 작성 완료 ✔"];
+  const chunks = [];
+  let cur = "";
+  [head].concat(lines).forEach((ln) => {
+    // 이름 줄이 길면 쉼표 단위로 나눔
+    const parts = [];
+    let p = "";
+    String(ln).split(", ").forEach((w, i) => {
+      const add = (i ? ", " : "") + w;
+      if ((p + add).length > 180) { parts.push(p); p = w; } else p += add;
+    });
+    if (p) parts.push(p);
+    parts.forEach((x) => {
+      if ((cur + (cur ? "\n" : "") + x).length > 200) { if (cur) chunks.push(cur); cur = x; }
+      else cur += (cur ? "\n" : "") + x;
+    });
+  });
+  if (cur) chunks.push(cur);
+  const ids = Object.keys(users).filter((id) => users[id] && users[id].approved && REM_REPORT_TO.indexOf(String(users[id].member || "")) >= 0);
+  if (!ids.length) return { ok: false, error: "수신자 카톡 미연동/미승인: " + REM_REPORT_TO.join(", ") };
+  let sent = 0, tokChanged = false;
+  const results = [];
+  for (const id of ids) {
+    const u = users[id] || {};
+    const nick = u.nick || ("사용자" + String(id).slice(-4));
+    const t = await _kkAccessToken(cfg, u);
+    if (!t.at) { if (t.relink) { u.needsRelink = true; tokChanged = true; } results.push({ nick, ok: false, err: t.err }); continue; }
+    if (t.upd) { Object.assign(u, t.upd); u.needsRelink = false; tokChanged = true; }
+    let okAll = true;
+    for (const c of chunks.slice(0, 5)) {
+      const tpl = JSON.stringify({ object_type: "text", text: String(c).slice(0, 200), link: { web_url: KK_SITE, mobile_web_url: KK_SITE }, button_title: "인트라넷 열기" });
+      const s = await _kkForm("https://kapi.kakao.com/v2/api/talk/memo/default/send", { template_object: tpl }, t.at);
+      if (!s.ok) { okAll = false; results.push({ nick, ok: false, err: (s.data.msg || ("전송 실패 " + s.status)) }); break; }
+    }
+    if (okAll) { sent++; results.push({ nick, ok: true }); }
+  }
+  if (tokChanged) await KK_TOK().set({ users }, { merge: true }).catch(() => {});
+  return { ok: sent > 0, sent, results, miss: miss.length, total };
+}
+
 // /api 의 카카오 액션 분기 처리
 async function _kkHandle(body, res) {
   const action = String(body.kakao || "");
@@ -1426,6 +1524,25 @@ exports.kakaoDaily = onSchedule(
         await KK_CFG().set({ lastTripAmDate: "" }, { merge: true });
       } else {
         console.log("아침 출장 인원 보고:", am.empty ? "오늘 출장 없음(생략)" : (am.sent + "명 · 오늘 " + am.n + "건"));
+      }
+    }
+    // ── 주마감(월요일)·사업계획서(매월 1일) 미작성자 보고 — 오전 10시, 백동현에게 (2026-12-08) ──
+    if (_kkHm() >= "10:00" && cfg.restKey) {
+      const nk = _kkNow();
+      const jobs = [];
+      if (nk.getUTCDay() === 1 && cfg.lastWcRemDate !== today) jobs.push(["wc", "lastWcRemDate", today]);
+      if (nk.getUTCDate() === 1 && cfg.lastBizRemYm !== _kkYm()) jobs.push(["biz", "lastBizRemYm", _kkYm()]);
+      for (const [kind, key, val] of jobs) {
+        await KK_CFG().set({ [key]: val }, { merge: true });
+        let rr;
+        try { rr = await _kkRemSend(kind); }
+        catch (e) { rr = { ok: false, error: String((e && e.message) || e) }; }
+        if (!rr.ok) {
+          console.warn("미작성 보고(" + kind + ") 실패 — 다음 턴 재시도:", JSON.stringify(rr.results || rr.error));
+          if (_kkHm() < "23:00") await KK_CFG().set({ [key]: "" }, { merge: true });
+        } else {
+          console.log("미작성 보고(" + kind + "):", rr.empty ? "대상 없음" : ("미작성 " + rr.miss + "/" + rr.total));
+        }
       }
     }
     // ── 시책표 자동 공지 등록 (2026-11-02) — 07~23시에만, 다른 발송과 독립 ──
