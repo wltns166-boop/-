@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.07-2</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.08-1</div>
   </div>
 </div>
 
@@ -1206,6 +1206,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
   <div class="abcard">
     <div class="abhd"><span id="ab_pop_title">부재디비 작성</span><span class="abx" onclick="abCloseForm()">×</span></div>
     <div class="abgrid">
+      <label id="ab_f_whowrap" style="display:none;grid-column:1/-1"><span class="ablb">올리는 사람 <span style="font-weight:400;color:#8a8fa8">(고른 사람 이름으로 올라가고 그 사람에게 +1P — 대리 등록)</span></span><select class="abfi" id="ab_f_who"></select></label>
       <label><span class="ablb">성함 <b class="abreq">(필수)</b></span><input class="abfi" id="ab_f_nm" maxlength="20"></label>
       <label><span class="ablb">전화번호 <b class="abreq">(필수)</b></span><input class="abfi" id="ab_f_ph" maxlength="13" inputmode="numeric" oninput="_dbNoteFmtPhone(this)" placeholder="010-0000-0000"></label>
       <label><span class="ablb">지역 <b class="abreq">(필수)</b></span><input class="abfi" id="ab_f_rg" maxlength="40"></label>
@@ -28823,6 +28824,19 @@ var _AB_REC_RE=/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/team-tops-in
 var AB_FIELDS=['nm','rg','age','birth','ph','prem','visit','call','co','sd'];
 function _abDb(){ return (window.db&&window.firebase&&firebase.firestore)?window.db:null; }
 function _abMe(){ return {k:_rsvKey(), nm:(cu&&cu.name)||''}; }
+// 대리 등록(v2026.12.08-1, 백동현 요청): 백동현만 [작성] 창에서 '올리는 사람'을 골라 다른 지점원 이름으로 올릴 수 있음 —
+//   문서의 작성자·소유자(w/wk/owner/ok)는 고른 사람, 포인트 +1P도 그 사람(대리 등록한 사람은 포인트 없음). 대리 등록자는 pk/pby에 기록,
+//   작성 리스트에 함께 보이고 판매 전이면 수정·삭제 가능(삭제 시 −1P는 포인트를 받은 사람에게서).
+var AB_PROXY=['백동현'];
+function _abProxyOk(){ return !!(cu&&cu.admin&&AB_PROXY.indexOf(cu.name)>=0); }
+function _abWhoList(){
+  var me=_abMe(), out=[{k:me.k,nm:me.nm,self:1}], seen={}; seen[me.k]=1;
+  try{ _admList().forEach(function(a){ var k='n_'+a.name; if(a&&a.name&&!seen[k]&&a.role!=='총무'){ seen[k]=1; out.push({k:k,nm:a.name}); } }); }catch(e){}
+  (Array.isArray(mem)?mem:[]).filter(function(m){ return m&&m.name&&!m.suspended&&m.code; })
+    .sort(function(a,b){ return (+a.code||0)-(+b.code||0); })
+    .forEach(function(m){ var k='c_'+m.code; if(!seen[k]){ seen[k]=1; out.push({k:k,nm:m.name}); } });
+  return out;
+}
 function _abMask(n){ n=String(n||'').trim(); return n?n.charAt(0)+'oo':'-'; }
 function _abYm(ts){ var d=new Date(+ts||0); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
 function _abDt(ts){ if(!ts) return '-'; var d=new Date(+ts); return d.getFullYear()+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+String(d.getDate()).padStart(2,'0'); }
@@ -28874,14 +28888,21 @@ function rAbWrite(){
   var db=_abDb(), me=_abMe(), box=g('ab_write_box'); if(!box) return;
   if(!db||!me.k) return _abNoDb('ab_write_box');
   var seq=window._abSeqW=(window._abSeqW||0)+1;
-  db.collection(AB_COL).where('wk','==',me.k).get().then(function(snap){
+  var qs=[db.collection(AB_COL).where('wk','==',me.k).get()];
+  if(_abProxyOk()) qs.push(db.collection(AB_COL).where('pk','==',me.k).get());   // 내가 대리 등록한 디비도 함께
+  Promise.all(qs).then(function(snaps){
     if(seq!==window._abSeqW) return;
-    var a=_abDocs(snap).sort(function(x,y){ return (y.wTs||0)-(x.wTs||0); });
+    var a=[], ids={};
+    snaps.forEach(function(sn){ _abDocs(sn).forEach(function(o){ if(!ids[o.id]){ ids[o.id]=1; a.push(o); } }); });
+    a.sort(function(x,y){ return (y.wTs||0)-(x.wTs||0); });
     if(!a.length){ box.innerHTML='<div class="abempty">작성한 디비가 없습니다. 오른쪽 위 [작성]을 눌러 올려 주세요.</div>'; return; }
     box.innerHTML='<table class="dt abdt"><thead><tr><th>작성일</th>'+AB_INFO_TH+'<th>상태</th><th>관리</th></tr></thead><tbody>'
       +a.map(function(o){
-        var editable=o.st==='m'&&(o.hist||[]).length<=1&&o.ok===me.k;
-        var st=_abStLbl(o); if(o.st!=='m'&&o.buyer) st+='<div class="absub">구매 '+_esc(o.buyer)+' · '+_abDt(o.bTs)+'</div>';
+        var px=o.pk===me.k&&o.wk!==me.k;
+        var editable=o.st==='m'&&(o.hist||[]).length<=1&&(o.ok===me.k||(px&&o.ok===o.wk));
+        var st=_abStLbl(o);
+        if(px) st='<div class="absub" style="color:#4858cc;font-weight:700">대리 등록 → '+_esc(o.w||'')+'</div>'+st;
+        else if(o.pby) st='<div class="absub">'+_esc(o.pby)+' 대리 등록</div>'+st; if(o.st!=='m'&&o.buyer) st+='<div class="absub">구매 '+_esc(o.buyer)+' · '+_abDt(o.bTs)+'</div>';
         if(o.st==='m'&&!editable) st+='<div class="absub">재등록 '+_esc(o.owner||'')+'</div>';
         return '<tr data-abid="'+_alertEsc(o.id)+'"><td>'+_abDt(o.wTs)+'</td>'+_abInfoTd(o)+'<td>'+st+'</td><td style="white-space:nowrap">'
           +(editable?'<button class="abbtn sm" onclick="abOpenForm(_abIdOf(this))">수정</button> <button class="abbtn sm del" onclick="abDel(this)">삭제</button>':'-')+'</td></tr>';
@@ -28898,11 +28919,18 @@ function abOpenForm(id){
   var st=g('ab_f_recst'); if(st){ st.textContent='파일을 여기에 끌어다 놓으세요'; st.style.color=''; }
   var rb=g('ab_f_recbox'); if(rb) rb.classList.remove('sel','drag');
   g('ab_pop_title').textContent=id?'부재디비 수정':'부재디비 작성';
+  var ww=g('ab_f_whowrap'), wsel=g('ab_f_who');
+  if(ww&&wsel){
+    if(!id&&_abProxyOk()){
+      wsel.innerHTML=_abWhoList().map(function(p){ return '<option value="'+_alertEsc(p.k)+'" data-nm="'+_alertEsc(p.nm)+'">'+_esc(p.nm)+(p.self?' (본인)':'')+'</option>'; }).join('');
+      ww.style.display='';
+    } else { wsel.innerHTML=''; ww.style.display='none'; }
+  }
   if(!id){
     pop.style.display='flex'; setTimeout(function(){ try{ g('ab_f_nm').focus(); }catch(e){} },30);
     // 등록제재면 창을 바로 닫고 안내(저장 트랜잭션도 다시 막음 — 이건 입력 헛수고 방지용)
     var db0=_abDb(), me0=_abMe(), fs0=window._abSeqF=(window._abSeqF||0)+1;
-    if(db0&&me0.k) db0.collection(AB_PT).doc(me0.k).get().then(function(ps){
+    if(db0&&me0.k&&!_abProxyOk()) db0.collection(AB_PT).doc(me0.k).get().then(function(ps){   // 대리 등록 가능한 사람은 받는 사람 기준으로 저장 때 확인
       if(fs0!==window._abSeqF||window._abEditId) return;
       var pt=ps.exists?(+(ps.data()||{}).pt||0):0;
       if(_abBanned(pt)){ abCloseForm(); toast(AB_BAN_MSG+' (지금 '+pt+'P)'); }
@@ -28972,32 +29000,41 @@ function abSave(){
   v.rec=window._abRec&&window._abRec.u?{u:window._abRec.u,n:window._abRec.n||''}:null;
   var db=_abDb(), me=_abMe();
   if(!db||!me.k) return toast('클라우드 연결 후 다시 시도해 주세요.');
-  var eid=window._abEditId, now=Date.now(), p;
+  var eid=window._abEditId, now=Date.now(), p; window._abLastTg='';
   window._abSaving=1; var btn=g('ab_f_save'); if(btn) btn.disabled=true;   // 쓰기 요청을 보내기 전에 잠금(더블클릭 시 문서·포인트 2배 방지)
   if(eid){
     var ref=db.collection(AB_COL).doc(eid);
     p=db.runTransaction(function(tx){ return tx.get(ref).then(function(s){
       if(!s.exists) throw _abFail('그 사이 삭제된 디비입니다.');
       var o=s.data()||{};
-      if(o.wk!==me.k) throw _abFail('본인이 작성한 디비만 수정할 수 있습니다.');
+      if(o.wk!==me.k&&!(o.pk===me.k&&_abProxyOk())) throw _abFail('본인이 작성한 디비만 수정할 수 있습니다.');
       if(o.st!=='m'||(o.hist||[]).length>1) throw _abFail('이미 판매된 디비는 수정할 수 없습니다.');
       tx.update(ref, Object.assign({},v,{uTs:now}));
     }); });
   } else {
     var id='ab_'+now+'_'+Math.random().toString(36).slice(2,8);
-    var o=Object.assign({id:id,w:me.nm,wk:me.k,wTs:now,owner:me.nm,ok:me.k,lTs:now,st:'m',buyer:'',bk:'',bTs:0,
-      hist:[{t:'w',by:me.nm,k:me.k,ts:now}]},v);
-    var nref=db.collection(AB_COL).doc(id), npref=db.collection(AB_PT).doc(me.k);
+    var tg={k:me.k,nm:me.nm}, wsel=g('ab_f_who');
+    if(_abProxyOk()&&wsel&&wsel.value&&wsel.value!==me.k){
+      var hit=_abWhoList().filter(function(p){ return p.k===wsel.value; })[0];
+      if(!hit){ window._abSaving=0; if(btn) btn.disabled=false; return toast('올리는 사람을 다시 골라 주세요.'); }
+      tg={k:hit.k,nm:hit.nm};
+    }
+    var proxy=tg.k!==me.k;
+    var o=Object.assign({id:id,w:tg.nm,wk:tg.k,wTs:now,owner:tg.nm,ok:tg.k,lTs:now,st:'m',buyer:'',bk:'',bTs:0,
+      hist:[proxy?{t:'w',by:tg.nm,k:tg.k,ts:now,px:me.nm}:{t:'w',by:me.nm,k:me.k,ts:now}]},v);
+    if(proxy){ o.pk=me.k; o.pby=me.nm; }
+    var nref=db.collection(AB_COL).doc(id), npref=db.collection(AB_PT).doc(tg.k);
+    window._abLastTg=proxy?tg.nm:'';
     // 등록제재 확인을 위해 포인트를 읽고 쓰는 트랜잭션(옛 batch increment와 결과 같음)
     p=db.runTransaction(function(tx){ return tx.get(npref).then(function(ps){
       var pt=ps.exists?(+(ps.data()||{}).pt||0):0;
-      if(_abBanned(pt)) throw _abFail(AB_BAN_MSG+' (지금 '+pt+'P)');
-      tx.set(nref,o); tx.set(npref,{pt:pt+1,nm:me.nm},{merge:true});
+      if(_abBanned(pt)) throw _abFail((proxy?tg.nm+' 님은 ':'')+AB_BAN_MSG+' (지금 '+pt+'P)');
+      tx.set(nref,o); tx.set(npref,{pt:pt+1,nm:tg.nm},{merge:true});
     }); });
   }
   p.then(function(){
-    var wasEdit=!!eid; abCloseForm();
-    toast(wasEdit?'수정했습니다.':'마켓에 올렸습니다. (+1P)');
+    var wasEdit=!!eid, tgn=window._abLastTg||''; abCloseForm();
+    toast(wasEdit?'수정했습니다.':(tgn?tgn+' 님 이름으로 마켓에 올렸습니다. ('+tgn+' +1P)':'마켓에 올렸습니다. (+1P)'));
     _abRerender();
   }).catch(_abErr).then(function(){ window._abSaving=0; if(btn) btn.disabled=false; });
 }
@@ -29005,16 +29042,21 @@ function abSave(){
 function abDel(btn){
   var id=_abIdOf(btn), db=_abDb(), me=_abMe(); if(!id||!db||!me.k) return;
   if(!confirm('이 디비를 마켓에서 내리고 삭제할까요?\n올릴 때 받은 1P가 차감됩니다.\n(포인트가 0P면 −1P가 되어, 새 디비를 올려 채울 때까지 구매할 수 없습니다)')) return;
-  var ref=db.collection(AB_COL).doc(id), pref=db.collection(AB_PT).doc(me.k);
-  db.runTransaction(function(tx){ return Promise.all([tx.get(ref),tx.get(pref)]).then(function(ss){
-    var s=ss[0]; if(!s.exists) throw _abFail('이미 삭제된 디비입니다.');
+  var ref=db.collection(AB_COL).doc(id), dnm='';
+  db.runTransaction(function(tx){ return tx.get(ref).then(function(s){
+    if(!s.exists) throw _abFail('이미 삭제된 디비입니다.');
     var o=s.data()||{};
-    if(o.wk!==me.k||o.ok!==me.k) throw _abFail('본인이 작성한 디비만 삭제할 수 있습니다.');
+    var own=o.wk===me.k&&o.ok===me.k, px=o.pk===me.k&&_abProxyOk()&&o.ok===o.wk&&o.wk;   // 대리 등록한 디비는 등록한 사람도 삭제 가능
+    if(!own&&!px) throw _abFail('본인이 작성한 디비만 삭제할 수 있습니다.');
     if(o.st!=='m'||(o.hist||[]).length>1) throw _abFail('이미 판매된 디비는 삭제할 수 없습니다.');
-    var pt=ss[1].exists?(+(ss[1].data()||{}).pt||0):0;
-    // v2026.11.04-3: 0P여도 삭제 허용 — 마이너스로 차감(받은 1P를 이미 구매에 썼으면 빚으로 남아 다시 채울 때까지 구매 불가)
-    tx.delete(ref); tx.set(pref,{pt:pt-1,nm:me.nm},{merge:true});
-  }); }).then(function(){ toast('삭제했습니다. (−1P)'); _abPtShow(); _abRerender(); }).catch(_abErr);
+    var pref=db.collection(AB_PT).doc(o.wk);   // −1P는 올릴 때 포인트를 받은 사람(작성자)에게서
+    return tx.get(pref).then(function(ps){
+      var pt=ps.exists?(+(ps.data()||{}).pt||0):0;
+      // v2026.11.04-3: 0P여도 삭제 허용 — 마이너스로 차감(받은 1P를 이미 구매에 썼으면 빚으로 남아 다시 채울 때까지 구매 불가)
+      dnm=o.wk!==me.k?(o.w||''):'';
+      tx.delete(ref); tx.set(pref,{pt:pt-1,nm:o.w||me.nm},{merge:true});
+    });
+  }); }).then(function(){ toast(dnm?'삭제했습니다. ('+dnm+' −1P)':'삭제했습니다. (−1P)'); _abPtShow(); _abRerender(); }).catch(_abErr);
 }
 // ── 마켓 ──
 function rAbMarket(){
