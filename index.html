@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.08-3</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.10-1</div>
   </div>
 </div>
 
@@ -36515,11 +36515,11 @@ function _ccPages(st){
   for(var i=0;i<n;i++){ var r=rows[i]||{};
     var any=String(r.ins||'').trim()||String(r.prod||'').trim()||String(r.prem||'').trim();
     var tag=any?(r.doc==='해당없음'?'<span class="tag n">해당없음</span>':'<span class="tag y">필요</span>'):'';
-    tr+='<tr><td class="no">'+(i+1)+'</td><td>'+_esc(r.ins||'')+'</td><td class="l">'+_esc(r.prod||'')+'</td><td>'+_esc(_bcPrem(r.prem))+'</td><td>'+tag+'</td></tr>'; }
+    tr+='<tr><td class="no">'+(i+1)+'</td><td>'+_esc(r.ins||'')+'</td><td>'+_esc(_ccTelOf(r))+'</td><td class="l">'+_esc(r.prod||'')+'</td><td>'+_esc(_bcPrem(r.prem))+'</td><td>'+tag+'</td></tr>'; }
   var p3='<div class="pg c3"><div class="side"></div>'+hdr('NOTICE','계약 진행시 필수 안내사항')
     +'<div class="lb"><i></i>계약 전 해지 예정 목록</div>'
-    +'<table><colgroup><col style="width:12mm"><col style="width:52mm"><col><col style="width:40mm"><col style="width:44mm"></colgroup>'
-    +'<tr><th>No</th><th>보험사</th><th>상품명</th><th>보험료</th><th>해지확인서 첨부</th></tr>'+tr+'</table>'
+    +'<table><colgroup><col style="width:12mm"><col style="width:44mm"><col style="width:30mm"><col><col style="width:34mm"><col style="width:38mm"></colgroup>'
+    +'<tr><th>No</th><th>보험사</th><th>고객센터</th><th>상품명</th><th>보험료</th><th>해지확인서 첨부</th></tr>'+tr+'</table>'
     +'<div class="fax">해지확인서 수신 팩스번호 <b>'+(fax?_esc(fax):'&nbsp;')+'</b></div><div class="pnum">03</div></div>';
   var steps=[['해지','기존계약 해지 진행','중복담보 해소','cut'],['청약','신규 상품 청약진행','모바일 또는 서면청약','sign'],['모니터링','완전판매 모니터링 진행','계약 후 확인 절차','mon'],['증권발급','신규 증권 발급 및 전달','증권 설명 및 마무리','cert']];
   var p4='<div class="pg c4"><div class="side"></div>'+hdr('PROCESS','계약 진행시 진행과정 안내')
@@ -36536,6 +36536,8 @@ function _ccDoc(st,forPrint){
     +(forPrint?'.tb{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;padding:10px 14px;background:#e9ebf1}.tb button{padding:9px 18px;border:none;border-radius:8px;background:#1f2a5c;color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}':'html,body{background:transparent}.pg{margin:0 0 6mm}')
     +'</style></head><body>'+(forPrint?'<div class="tb"><button onclick="window.print()">인쇄 / PDF 저장</button></div>':'')+_ccPages(st)+'</body></html>';
 }
+// 해지 예정 목록 고객센터 번호 — 보험사를 고르면 자동(바인더용 증권표지와 같은 _bcTel), 직접 고친 칸(telHand)은 그 값 유지
+function _ccTelOf(r){ return r&&r.telHand?String(r.tel||''):_bcTel(r&&r.ins); }
 function _ccRowHtml(r,i,L){
   var _in='box-sizing:border-box;width:100%;padding:7px 8px;border:1px solid #ccd;border-radius:6px;font-family:inherit;font-size:13px;color:#111;background:#fff';
   var opt=function(arr){ return arr.map(function(n){ return '<option'+(n===r.ins?' selected':'')+'>'+_esc(n)+'</option>'; }).join(''); };
@@ -36543,6 +36545,7 @@ function _ccRowHtml(r,i,L){
   return '<div class="ccrow" data-ccid="'+_esc(r.id)+'"><div class="ccno">'+(i+1)+'</div>'
     +'<div><select data-cck="ins" style="'+_in+'"><option value="">보험사 선택</option>'+(r.ins&&!known?'<option selected>'+_esc(r.ins)+'</option>':'')
       +'<optgroup label="손해보험사">'+opt(L.son)+'</optgroup><optgroup label="생명보험사">'+opt(L.life)+'</optgroup></select></div>'
+    +'<div><input data-cck="tel" value="'+_esc(_ccTelOf(r))+'" maxlength="20" placeholder="고객센터" inputmode="tel" style="'+_in+'"></div>'
     +'<div><input data-cck="prod" value="'+_esc(r.prod||'')+'" maxlength="60" placeholder="상품명" style="'+_in+'"></div>'
     +'<div><input data-cck="prem" value="'+_esc(r.prem||'')+'" maxlength="20" placeholder="보험료" inputmode="numeric" style="'+_in+'"></div>'
     +'<div><select data-cck="doc" style="'+_in+'"><option'+(r.doc!=='해당없음'?' selected':'')+'>필요</option><option'+(r.doc==='해당없음'?' selected':'')+'>해당없음</option></select></div>'
@@ -36556,7 +36559,7 @@ function rCcover(){
   var lb=function(t){ return '<div style="font-size:12px;color:#555;margin-bottom:3px">'+t+'</div>'; };
   var f=function(k,label,ml,w,ex){ return '<div style="flex:1 1 '+w+'px;max-width:'+(w+60)+'px">'+lb(label)+'<input data-ccm="'+k+'" value="'+_esc(st[k]||'')+'" maxlength="'+ml+'" style="'+_in+'"'+(ex||'')+'></div>'; };
   var ph=_ccPerson(st.nm).ph;
-  box.innerHTML='<style>#cc_rows .ccrow,#cc_rows .cchead{display:grid;grid-template-columns:26px 1.3fr 2fr 1fr .9fr 52px;gap:6px;align-items:center;padding:4px 6px}'
+  box.innerHTML='<style>#cc_rows .ccrow,#cc_rows .cchead{display:grid;grid-template-columns:26px 1.3fr 1fr 2fr 1fr .9fr 52px;gap:6px;align-items:center;padding:4px 6px}'
       +'#cc_rows .cchead{font-size:12px;color:#667;font-weight:700}#cc_rows .ccno{font-weight:800;color:#3846b0;text-align:center;font-size:13px}</style>'
     +'<div style="background:#fff;border:1px solid #d8dcef;border-radius:12px;padding:16px;margin-bottom:14px">'
       +'<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">'
@@ -36570,7 +36573,7 @@ function rCcover(){
         +'<button class="bp bnv" data-ccact="print" style="padding:9px 16px;font-weight:700"><i class="ti ti-printer"></i> 인쇄 / PDF 저장</button>'
       +'</div>'
       +'<div style="font-weight:700;color:#2a2a4a;margin:4px 0 6px">계약 전 해지 예정 목록 <button class="bp bnv" data-ccact="add" style="padding:5px 12px;margin-left:8px;font-size:12.5px">행 추가</button></div>'
-      +'<div id="cc_rows"><div class="cchead"><div>No</div><div>보험사</div><div>상품명</div><div>보험료</div><div>해지확인서 첨부</div><div></div></div>'
+      +'<div id="cc_rows"><div class="cchead"><div>No</div><div>보험사</div><div>고객센터</div><div>상품명</div><div>보험료</div><div>해지확인서 첨부</div><div></div></div>'
         +st.rows.map(function(r,i){ return _ccRowHtml(r,i,L); }).join('')+'</div>'
       +'<div style="font-size:11.5px;color:#8a92ac;margin-top:8px;line-height:1.6">담당자 사진·직함·팀·팩스번호는 [담당자 설정]에 등록된 값이 자동으로 들어갑니다(여기서 고쳐도 저장되지 않음). 목록은 7줄까지 빈 칸으로 나오고, 넘으면 표가 늘어납니다(최대 '+CC_MAX+'줄).</div>'
     +'</div>'
@@ -36586,10 +36589,13 @@ function _ccBind(box){
       st[m]=t.value; _ccPrevSoon(); return; }
     var k=t.getAttribute('data-cck'); if(!k||t.tagName==='SELECT') return; var o=_ccRowOf(t); if(!o) return;
     if(k==='prem'&&/^[\d,]*$/.test(t.value)){ var d=t.value.replace(/\D/g,''), f2=d.replace(/\B(?=(\d{3})+(?!\d))/g,','); if(f2!==t.value) t.value=f2; }
+    if(k==='tel'){ o.r.telHand=String(t.value).trim()?1:0; }   // 지우면 다시 자동
     o.r[k]=t.value; _ccPrevSoon(); };
   box.onchange=function(e){ var t=e.target, st=_ccSt();
     if(t.getAttribute('data-ccm')==='nm'){ st._hT=st._hTeam=st._hFax=0; rCcover(); return; }   // 담당자를 바꾸면 그 사람 설정으로 다시 채움
-    var k=t.getAttribute('data-cck'); if(!k||t.tagName!=='SELECT') return; var o=_ccRowOf(t); if(!o) return; o.r[k]=t.value; _ccPrevDraw(); };
+    var k=t.getAttribute('data-cck'); if(!k||t.tagName!=='SELECT') return; var o=_ccRowOf(t); if(!o) return; o.r[k]=t.value;
+    if(k==='ins'&&!o.r.telHand){ var row=t.closest('.ccrow'), ti=row&&row.querySelector('[data-cck="tel"]'); if(ti) ti.value=_ccTelOf(o.r); }
+    _ccPrevDraw(); };
   box.onclick=function(e){ var b=e.target.closest('button'); if(!b) return; var st=_ccSt();
     if(b.getAttribute('data-ccdel')){ var o=_ccRowOf(b); if(!o) return; if((o.r.ins||o.r.prod||o.r.prem)&&!confirm((o.i+1)+'번 줄을 삭제할까요?')) return;
       st.rows.splice(o.i,1); if(!st.rows.length) st.rows.push(_ccRowNew()); rCcover(); return; }
