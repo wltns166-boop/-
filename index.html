@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.15-4</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.16-1</div>
   </div>
 </div>
 
@@ -36103,7 +36103,12 @@ function _bcSt(){
   } else if(!window._bcState._f){ var m2=_bdrMyInfo(); if(m2.phone){ if(!window._bcState.hp) window._bcState.hp=_bdrFmtPhoneStr(m2.phone); window._bcState._f=1; } }
   return window._bcState;
 }
-function _bcInsAll(){ var L=_reqInsLists(); return {son:(L.son||[]).filter(function(n){ return !/가설동/.test(n); }), life:(L.life||[]).slice()}; }
+// 표지(바인더·컨설팅) 전용 추가 보험사 — 고객등록 신청 목록(_reqInsLists)에 없지만 고객이 이미 가진 계약에 나오는 회사(2026-12-16 백동현: AIG 없음)
+var BC_INS_EXTRA={son:['AIG손해보험','NH농협손해보험','캐롯손해보험'],life:['KB라이프']};
+function _bcInsAll(){ var L=_reqInsLists(); var son=(L.son||[]).filter(function(n){ return !/가설동/.test(n); }), life=(L.life||[]).slice();
+  var has=function(n){ var k=_icNameKey(n); return son.concat(life).some(function(x){ return x===n||_icNameKey(x)===k; }); };
+  BC_INS_EXTRA.son.forEach(function(n){ if(!has(n)) son.push(n); }); BC_INS_EXTRA.life.forEach(function(n){ if(!has(n)) life.push(n); });
+  return {son:son, life:life}; }
 function _bcSide(ins){ var L=_bcInsAll(); return L.life.indexOf(ins)>=0?'saeng':'son'; }
 function _bcLogo(ins){   // 표지 전용 로고(bcovercfg) — 없으면 글자 로고
   ins=String(ins||'').trim(); var M=window._bcLogos||{}; return (ins&&_sanIcOk(M[ins]))?M[ins]:'';
@@ -36198,7 +36203,7 @@ var BC_TEL_DEF={'삼성화재':'1588-5114','현대해상':'1588-5656','DB손해�
   '롯데손해보험':'1588-3344','흥국화재':'1688-1688','MG손해보험':'1588-5959','예별손해보험(구 MG손해)':'1588-5959','라이나손해보험':'1566-5800','하나손해보험':'1566-3000','AXA손해보험':'1566-1566',
   '삼성생명':'1588-3114','한화생명':'1588-6363','교보생명':'1588-1001','신한라이프':'1588-5580','NH농협생명':'1544-4000','흥국생명':'1588-2288','동양생명':'1577-1004',
   'AIA생명':'1588-9898','푸본현대생명':'1577-3311','DB생명':'1588-3131','KDB생명':'1588-4040','미래에셋생명':'1588-0220','라이나생명':'1588-0058','처브라이프':'1599-4600',
-  'ABL생명':'1588-6500','IM라이프':'1588-4770','메트라이프':'1588-9600','카디프생명':'1688-1118','KB라이프':'1588-3374'};
+  'ABL생명':'1588-6500','IM라이프':'1588-4770','메트라이프':'1588-9600','카디프생명':'1688-1118','KB라이프':'1588-3374','AIG손해보험':'1544-2792','NH농협손해보험':'1644-9000','캐롯손해보험':'1566-0300'};
 function _bcTel(ins){
   ins=String(ins||'').trim(); if(!ins) return '';
   var s=_bcSide(ins), t='';
