@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.17-1</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.23-1</div>
   </div>
 </div>
 
@@ -2395,9 +2395,9 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
         <table class="dt">
           <thead>
             <tr>
-              <th>이름</th><th>소속</th><th>합격과목</th><th>신청과목</th>
+              <th>이름</th><th>소속</th><th style="width:80px;white-space:nowrap">첫 접수월</th><th>합격과목</th><th>신청과목</th>
               <th style="width:80px;white-space:nowrap">접수완료여부</th><th style="width:90px">시험일정</th>
-              <th style="width:70px">수험표</th><th style="width:80px">접수유형</th>
+              <th style="width:70px">수험표</th><th style="width:70px;white-space:nowrap">접수이력</th><th style="width:80px">접수유형</th>
               <th style="width:80px">관리</th>
             </tr>
           </thead>
@@ -5867,6 +5867,7 @@ function logout(){
   try{ _ibClear(); }catch(e){}   // 일상배상 경위서 입력(고객 개인정보) 비움
   try{ _vpFix(0); }catch(e){}
   window._mfSelMap={};
+  try{ var _exh=document.getElementById('exam_his_pop'); if(_exh) _exh.remove(); }catch(e){}
   try{ var _rkc=document.getElementById('rkp_cfg_pop'); if(_rkc) _rkc.remove(); }catch(e){}
   try{ var _trp=document.getElementById('tree_pop'); if(_trp) _trp.remove(); }catch(e){}
   try{ _mhxColStop(); }catch(e){}
@@ -13999,9 +14000,10 @@ function drBuild(){
     }
     if(src==='exam'){ // 시험신청 — 전체 신청 내역 (렌더 시 _examsFresh 재로드 — 메모리 사본 우선)
       exams=_examsFresh();
-      var el2=(Array.isArray(exams)?exams:[]).filter(function(e){ return !TEAM||(e&&(inT(e.submitter)||inT(e.belong)||inT(e.name))); });
+      var _exYm=String(D||'').slice(0,7)||_mfNow();
+      var el2=(Array.isArray(exams)?exams:[]).filter(function(e){ return e&&(_examFirstYm(e)||'')<=_exYm&&(!TEAM||(inT(e.submitter)||inT(e.belong)||inT(e.name))); });
       return {t:'시험신청', h:el2.length?tbl(['이름','소속','접수과목','합격과목','시험일','접수'],
-        el2.map(function(e){ return [_esc(e.name||'-'),_esc(e.belong||'-'),_esc((e.apply||[]).join(', ')||'-'),_esc((e.pass||[]).join(', ')||'-'),_esc(e.examDate||'-'),okTag(e.done,'완료','미완료')]; }))
+        el2.map(function(e){ return [_esc(e.name||'-'),_esc(e.belong||'-'),_esc((e.apply||[]).join(', ')||'-'),_esc((e.pass||[]).join(', ')||'-'),_esc(e.examDate||'-'),okTag(_examDoneIn(e,_exYm),'완료','미완료')]; }))
         :emptyMsg('시험 신청 내역이 없습니다.')};
     }
     if(src==='join'||src==='edu'){ // 입사준비/교육준비 — 신입 관리 데이터
@@ -19175,7 +19177,7 @@ function _reqStatCount(key, own){
     }
     case 'exam': {
       var ex=_examsFresh();
-      return (Array.isArray(ex)?ex:[]).filter(function(e){ return e&&!e.done&&(!own||e.submitter===me); }).length;
+      return (Array.isArray(ex)?ex:[]).filter(function(e){ return e&&!_examDoneNow(e)&&(!own||e.submitter===me); }).length;
     }
     case 'jp': {
       jpLoad();
@@ -25478,7 +25480,8 @@ function _wkmtData(){
   var goals={}; (gls||[]).forEach(function(g2){ if(g2&&g2.type==='monthly'&&team.indexOf(g2.m)>=0) goals[g2.m]=g2; });
   var goalA=0, goalC=0, goalHit=0, goalN=0; team.forEach(function(n){ if(goals[n]&&(+goals[n].a||0)>0){ goalA+=(+goals[n].a||0); goalC+=(+goals[n].c||0); goalHit+=agg[n].a; goalN++; } });   // 달성률은 목표가 있는 사람의 실적만(리뷰 — 목표 없는 사람 실적이 분자에 들어가 부풀던 문제)
   var wcs=team.map(function(n){ return {n:n,r:wcRec(n,wk)}; });
-  var exs=(_examsFresh()||[]).filter(function(e){ return e&&((e.submitter&&team.indexOf(e.submitter)>=0)||(e.belong&&team.indexOf(e.belong)>=0)); })
+  var exs=(_examsFresh()||[]).filter(function(e){ return e&&((e.submitter&&team.indexOf(e.submitter)>=0)||(e.belong&&team.indexOf(e.belong)>=0))&&(_examFirstYm(e)||'')<=ym; })
+    .map(function(e){ return Object.assign({},e,{done:_examDoneIn(e,ym)}); })   // 그 달 접수완료 기준(달마다 초기화)
     .slice().sort(function(a,b){ if(!!a.done!==!!b.done) return a.done?1:-1; return String(b.regDate||'').localeCompare(String(a.regDate||'')); });
   var subs=(bizplan&&Array.isArray(bizplan.subs))?bizplan.subs:[];
   var biz=team.map(function(n){ return {n:n,s:subs.find(function(x){ return x&&x.m===n; })||null}; });
@@ -37972,6 +37975,22 @@ function _examsPersist(arr){
   try{ sv('tops_exams',exams); }catch(e){}
 }
 var exams = _examsFresh();
+// ===== 시험신청 — 달마다 접수완료 (2026-12-23, 박지순 요청) =====
+// 신청은 첫 접수월부터 삭제할 때까지 매달 목록에 보임. 접수완료는 달마다 따로(e.dm={'YYYY-MM':{ts,by}}) —
+// 새 달이 되면 자동 미완료. 옛 기록의 done:true(dm 없음)는 첫 접수월의 완료로 읽음.
+// e.done은 다른 화면(옛 버전 기기) 호환용으로 '이번 달 완료' 값을 함께 기록할 뿐 — 판정은 _examDoneIn으로.
+function _examFirstYm(e){ if(!e) return ''; return _mfOfStr(e.regDate)||(/^ex_(\d{12,})_/.test(e.id||'')?_mfOfTs(+String(e.id).split('_')[1]):''); }
+function _examDm(e){
+  var o={}; if(!e) return o;
+  if(e.dm&&typeof e.dm==='object'&&!Array.isArray(e.dm)){ Object.keys(e.dm).forEach(function(k){ if(/^\d{4}-\d{2}$/.test(k)&&e.dm[k]) o[k]=e.dm[k]; }); }
+  else if(e.done){ var f=_examFirstYm(e); if(f) o[f]={ts:0,by:''}; }
+  return o;
+}
+function _examDoneIn(e,ym){ return !!_examDm(e)[ym]; }
+function _examDoneNow(e){ return _examDoneIn(e,_mfNow()); }
+function _examYmLabel(ym){ return /^\d{4}-\d{2}$/.test(ym||'')?(ym.slice(0,4)+'년 '+(+ym.slice(5,7))+'월'):'-'; }
+// 목록에서 보는 달(전체·미완료 보기면 이번 달) — 완료 표시·토글 기준
+function _examViewYm(){ var s=_mfSel('exam'); return /^\d{4}-\d{2}$/.test(s)?s:_mfNow(); }
 
 function rExam(){
   exams=_examsFresh();
@@ -38007,9 +38026,10 @@ function rExam(){
   var visibleExams=isAdmin ? exams : exams.filter(function(e,i){
     return (e.submitter&&_exTeam.indexOf(e.submitter)>=0) || (e.belong&&_exTeam.indexOf(e.belong)>=0);
   });
-  visibleExams=_mfApply('exam', tb, visibleExams, function(e){ return _mfOfStr(e.regDate)||(/^ex_(\d{12,})_/.test(e.id||'')?_mfOfTs(+String(e.id).split('_')[1]):''); }, function(e){ return !e.done; });
+  visibleExams=_mfApply('exam', tb, visibleExams, _examFirstYm, function(e){ return !_examDoneNow(e); }, null, true);
+  var vYm=_examViewYm();
   if(!visibleExams.length){
-    tb.innerHTML='<tr><td colspan="9" class="em" style="padding:30px">신청 내역이 없습니다.'+_mfEmpty('exam')+'</td></tr>';
+    tb.innerHTML='<tr><td colspan="11" class="em" style="padding:30px">신청 내역이 없습니다.'+_mfEmpty('exam')+'</td></tr>';
     return;
   }
   tb.innerHTML=visibleExams.map(function(e,vi){
@@ -38018,16 +38038,19 @@ function rExam(){
     var passStr=_esc(e.pass&&e.pass.length?e.pass.join(', '):'-');
     var applyStr=_esc(e.apply&&e.apply.length?e.apply.join(', '):'-');
     // 접수완료여부 - 1줄, 관리자 클릭 가능
-    var doneCell;
+    var doneCell, eDone=_examDoneIn(e,vYm);
+    var vLab='<div style="font-size:11px;color:#8a90aa;margin-top:2px">'+(+vYm.slice(5,7))+'월</div>';
     if(isAdmin){
-      doneCell='<button onclick="toggleExamDone('+i+',\''+eid+'\')" style="font-size:13px;padding:3px 10px;border-radius:5px;cursor:pointer;font-family:inherit;border:none;font-weight:600;white-space:nowrap;'
-        +(e.done?'background:#1a9050;color:#fff':'background:#cc3030;color:#fff')
-        +'">'+( e.done?'완료':'미완료')+'</button>';
+      doneCell='<button onclick="toggleExamDone('+i+',\''+eid+'\',\''+vYm+'\')" style="font-size:13px;padding:3px 10px;border-radius:5px;cursor:pointer;font-family:inherit;border:none;font-weight:600;white-space:nowrap;'
+        +(eDone?'background:#1a9050;color:#fff':'background:#cc3030;color:#fff')
+        +'">'+( eDone?'완료':'미완료')+'</button>'+vLab;
     } else {
       doneCell='<span style="font-size:14px;font-weight:600;padding:2px 8px;border-radius:4px;white-space:nowrap;'
-        +(e.done?'background:rgba(30,160,80,.15);color:#1a7040':'background:rgba(200,40,40,.12);color:#cc3030')
-        +'">'+( e.done?'완료':'미완료')+'</span>';
+        +(eDone?'background:rgba(30,160,80,.15);color:#1a7040':'background:rgba(200,40,40,.12);color:#cc3030')
+        +'">'+( eDone?'완료':'미완료')+'</span>'+vLab;
     }
+    var hisN=Object.keys(_examDm(e)).length;
+    var hisCell='<button class="bp bnv" onclick="examHistOpen('+i+',\''+eid+'\')" style="font-size:12px;padding:3px 8px;white-space:nowrap">이력'+(hisN?' '+hisN:'')+'</button>';
     // 소속 + 직급
     var belongMem=mem.find(function(m){return m.name===e.belong;});
     var belongRank=belongMem?belongMem.rank:'';
@@ -38047,12 +38070,14 @@ function rExam(){
     return '<tr>'
       +'<td style="font-weight:600;font-size:15px">'+_esc(e.name)+'</td>'
       +'<td style="font-size:14px;color:#555;line-height:1.4">'+belongCell+'</td>'
+      +'<td style="font-size:13px;color:#444;white-space:nowrap">'+_examYmLabel(_examFirstYm(e))+'</td>'
       +'<td style="font-size:14px;color:#1a8a40;font-weight:600">'+passStr+'</td>'
       +'<td style="font-size:14px;color:#4858cc;font-weight:600">'+applyStr+'</td>'
       +'<td style="text-align:center;white-space:nowrap">'+doneCell+'</td>'
       +'<td style="font-size:14px;color:#444">'+_esc(e.examDate||'-')+'</td>'
       +'<td style="text-align:center;vertical-align:middle">'+ticketCell+'</td>'
-      +'<td style="font-size:14px;color:#444;white-space:nowrap">'+(e.type||'-')+'</td>'
+      +'<td style="text-align:center">'+hisCell+'</td>'
+      +'<td style="font-size:14px;color:#444;white-space:nowrap">'+_esc(e.type||'-')+'</td>'
       +'<td style="white-space:nowrap">'
         +'<button class="be" onclick="editExam('+i+',\''+eid+'\')" style="font-size:13px;padding:2px 7px;margin-right:3px"><i class="ti ti-edit"></i></button>'
         +(isAdmin?'<button class="bd" onclick="deleteExamByIdx('+i+',\''+eid+'\')" style="font-size:13px;padding:2px 7px"><i class="ti ti-trash"></i></button>':'')
@@ -38114,6 +38139,8 @@ function saveExam(){
     if(k<0){ toast('수정하려던 신청을 찾을 수 없습니다(다른 기기에서 변경·삭제됨). 저장하지 않았습니다.'); cancelExamForm(); rExam(); return; }
     obj.id=exams[k].id;
     obj.done=exams[k].done||false;
+    if(exams[k].dm) obj.dm=exams[k].dm;   // 달마다 접수완료 기록 승계
+    if(exams[k].regDate) obj.regDate=exams[k].regDate;   // 첫 접수월 유지(수정해도 바뀌지 않게)
     obj.ticket=exams[k].ticket||false;
     if(exams[k].ticketData){ obj.ticketData=exams[k].ticketData; obj.ticketName=exams[k].ticketName||''; } // 수험표 승계(기존엔 수정 저장 시 유실)
     obj.submitter=exams[k].submitter||(cu&&cu.name)||''; // 수정 시 기존 신청자 유지
@@ -38176,12 +38203,48 @@ function deleteExamByIdx(i,eid){
   }
 }
 
-function toggleExamDone(i,eid){
+function toggleExamDone(i,eid,ym){
+  if(!_isAdmin()) return;
   var k=_examLoc(i,eid);
   if(k<0){ toast('신청 내역을 찾을 수 없습니다(다른 기기에서 변경됨). 목록을 새로고침합니다.'); rExam(); return; }
-  exams[k].done=!exams[k].done;
+  if(!/^\d{4}-\d{2}$/.test(ym||'')) ym=_mfNow();
+  var e=exams[k], dm=_examDm(e);   // 옛 done:true는 여기서 dm으로 옮겨 적힘
+  if(dm[ym]){
+    if(!confirm(_examYmLabel(ym)+' 접수완료를 취소할까요?')) return;
+    delete dm[ym];
+  } else {
+    if(ym>_mfNow()&&!confirm('아직 오지 않은 달('+_examYmLabel(ym)+')을 미리 접수완료로 표시할까요?')) return;
+    dm[ym]={ts:Date.now(),by:(cu&&cu.name)||''};
+  }
+  e.dm=dm;
+  e.done=!!dm[_mfNow()];   // 옛 화면 호환용(이번 달 기준)
   _examsPersist(exams);
   rExam();
+}
+// 접수이력 창 — 그동안 접수완료한 달 목록(최신 달 위)
+function examHistOpen(i,eid){
+  var k=_examLoc(i,eid); if(k<0){ toast('신청 내역을 찾을 수 없습니다. 목록을 새로고침합니다.'); rExam(); return; }
+  var e=exams[k], dm=_examDm(e), keys=Object.keys(dm).sort().reverse();
+  var old=g('exam_his_pop'); if(old) old.remove();
+  var fmt=function(ts){ ts=+ts||0; if(!ts) return '-'; var d=new Date(ts); return d.getFullYear()+'.'+(d.getMonth()+1)+'.'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); };
+  var rows=keys.length?keys.map(function(ym){ var r=dm[ym]||{};
+      return '<tr><td style="padding:7px 10px;border-bottom:1px solid #eee;font-weight:700">'+_examYmLabel(ym)+'</td>'
+        +'<td style="padding:7px 10px;border-bottom:1px solid #eee;color:#1a7040;font-weight:600">접수완료</td>'
+        +'<td style="padding:7px 10px;border-bottom:1px solid #eee;color:#555">'+(r.ts?fmt(r.ts):'(옛 기록)')+'</td>'
+        +'<td style="padding:7px 10px;border-bottom:1px solid #eee;color:#555">'+_esc(r.by||'-')+'</td></tr>'; }).join('')
+    :'<tr><td colspan="4" style="padding:22px;text-align:center;color:#888">아직 접수완료한 달이 없습니다.</td></tr>';
+  var ov=document.createElement('div'); ov.id='exam_his_pop';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML='<div style="background:#fff;color:#222;border-radius:12px;width:min(520px,96vw);max-height:84vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.3)">'
+    +'<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #eee">'
+    +'<div><div style="font-size:16px;font-weight:800">'+_esc(e.name||'-')+' 접수이력</div>'
+    +'<div style="font-size:12px;color:#777;margin-top:3px">첫 접수월 '+_examYmLabel(_examFirstYm(e))+' · 접수완료 '+keys.length+'회</div></div>'
+    +'<button class="bp bnv" data-exhis="x" style="font-size:13px;padding:4px 12px">닫기</button></div>'
+    +'<table data-mkeep style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="background:#f4f5fa;color:#333">'
+    +'<th style="padding:8px 10px;text-align:left">달</th><th style="padding:8px 10px;text-align:left">상태</th><th style="padding:8px 10px;text-align:left">처리 시각</th><th style="padding:8px 10px;text-align:left">처리자</th></tr></thead>'
+    +'<tbody>'+rows+'</tbody></table></div>';
+  ov.addEventListener('click',function(ev){ if(ev.target===ov||(ev.target.getAttribute&&ev.target.getAttribute('data-exhis')==='x')) ov.remove(); });
+  document.body.appendChild(ov);
 }
 
 function uploadTicket(idx, input, eid){
@@ -44003,14 +44066,20 @@ function mfSet(k,v){
 }
 function mfStep(k,d){ var cur=_mfSel(k); if(!/^\d{4}-\d{2}$/.test(cur)) cur=_mfNow(); mfSet(k,_mfShift(cur,d)); }
 // list를 지금 고른 달로 거르고 표 위에 월 선택 줄을 그림. monthOf(o)→'YYYY-MM'|'' , pendOf(o)→미처리 여부
-function _mfApply(k, tb, list, monthOf, pendOf, hideFn){
-  var sel=_mfSel(k), now=_mfNow(), cnt={}, noDate=0, prevPend=0;
+// carry=true(시험신청 — 2026-12-23): 항목은 monthOf 달부터 그 뒤 모든 달에 보임(삭제할 때까지), '지난 달 미완료' 안내 없음.
+function _mfApply(k, tb, list, monthOf, pendOf, hideFn, carry){
+  var sel=_mfSel(k), now=_mfNow(), cnt={}, noDate=0, prevPend=0, firsts=[];
   list.forEach(function(o){
     var m=''; try{ m=monthOf(o)||''; }catch(e){}
     if(!m){ noDate++; return; }
+    if(carry){ firsts.push(m); return; }
     cnt[m]=(cnt[m]||0)+1;
     try{ if(m<now&&pendOf(o)) prevPend++; }catch(e){}
   });
+  if(carry&&firsts.length){
+    firsts.sort(); var top=(/^\d{4}-\d{2}$/.test(sel)&&sel>now)?sel:now, ym=firsts[0]<top?firsts[0]:top, guard=0;
+    while(ym<=top&&guard++<240){ cnt[ym]=firsts.filter(function(f){ return f<=ym; }).length; ym=_mfShift(ym,1); }
+  }
   var months=Object.keys(cnt); if(months.indexOf(now)<0) months.push(now);
   if(/^\d{4}-\d{2}$/.test(sel)&&months.indexOf(sel)<0) months.push(sel);
   months.sort().reverse();
@@ -44018,6 +44087,7 @@ function _mfApply(k, tb, list, monthOf, pendOf, hideFn){
     if(sel==='all') return true;
     if(sel==='pend'){ try{ return !!pendOf(o); }catch(e){ return true; } }
     var m=''; try{ m=monthOf(o)||''; }catch(e){}
+    if(carry) return m?(m<=sel):true;
     return m===sel||(!m&&sel===now);   // 날짜 없는 옛 기록은 이번 달 화면에 함께(리뷰 반영 — 미완료가 안 보이는 일 방지)
   });
   var hidN=0; if(typeof hideFn==='function'){ var _o=out; out=_o.filter(function(o){ var h=false; try{ h=!!hideFn(o); }catch(e){} if(h) hidN++; return !h; }); }
@@ -44028,7 +44098,7 @@ function _mfApply(k, tb, list, monthOf, pendOf, hideFn){
       if(!bar){ bar=document.createElement('div'); bar.id='mf_'+k; tbl.parentNode.insertBefore(bar,tbl); }
       var lab=function(ym){ return ym.slice(0,4)+'년 '+(+ym.slice(5,7))+'월'+(ym===now?' (이번 달)':''); };
       var B='font-size:13px;padding:4px 10px;border:1px solid #c9ccd8;border-radius:6px;background:#fff;color:#222;cursor:pointer;font-family:inherit';
-      var opts=months.map(function(ym){ return '<option value="'+ym+'"'+(ym===sel?' selected':'')+'>'+lab(ym)+' · '+((cnt[ym]||0)+(ym===now?noDate:0))+'건</option>'; }).join('')
+      var opts=months.map(function(ym){ return '<option value="'+ym+'"'+(ym===sel?' selected':'')+'>'+lab(ym)+' · '+((cnt[ym]||0)+((carry||ym===now)?noDate:0))+'건</option>'; }).join('')
         +'<option value="pend"'+(sel==='pend'?' selected':'')+'>미완료 전체</option>'
         +'<option value="all"'+(sel==='all'?' selected':'')+'>전체 기간 · '+list.length+'건</option>';
       var note='';
