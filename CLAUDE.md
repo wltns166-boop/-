@@ -136,9 +136,9 @@
     이전 완료 확인: 컬렉션 95건·tops/data 57.8%·`mhxMig` 표식 있음. ⚠️ mhx를 tops/data에 다시 넣지 말 것.
   · 부재디비 관리자 [내리기]도 −1P(v2026.11.04-1 — 4.9977), 박지순·백동현 남은 1P를 0으로 정리(사용자 승인).
   · 이전: DB사용량 메뉴(v2026.11.02-4·-5) · 환경설정 메뉴 끌기 · 공지 PDF 고화질 · 시책표 자동 공지 · 출장 [반려].
-- **Claude 예약 작업(인트라넷 밖) — 둘 다 세션 `session_01ADN5DGXqSnWf7gSJsjoAsQ`에 묶임(2026-11-04)**:
-  · "인트라넷 아침 점검" `trig_01N82x7mcCMkUufGWYYqyEhm` 매일 08:43(KST) — 읽기 전용: tops/data 크기(85% 경고·95% 긴급)·mhx 필드 재발·전날 일일보고 fin·24시간 Actions 실패·가드 훅·라이브 버전 → 카톡 나와의 채팅+푸시. 수정·푸시 안 함.
-  · "아침 일정 브리핑 (카톡)" `trig_01DzAmfHSgpyp7EMk88hBwTX` 매일 09:00 — 구글 캘린더 → 카톡 나와의 채팅+푸시(10·25일 카드 결제일 안내). 옛 `trig_01RfbwUWpZjgZ2mmJZBkdG63`(세션 01AWhdz…)는 **꺼 둠**.
+- **Claude 예약 작업(인트라넷 밖) — 둘 다 세션 `session_01ADN5DKbTZBv9QJXvnyhrKx`에 묶임(2026-12-23 옮김 — 옛 세션 01ADN5DGX…의 `trig_01N82x7…`·`trig_01DzAmf…`는 꺼 둠)**:
+  · "인트라넷 아침 점검" `trig_01BJXaDr2rHU24ZaEEo5i8D9` 매일 08:43(KST) — 읽기 전용: tops/data 크기(85% 경고·95% 긴급)·mhx 필드 재발·전날 일일보고 fin·24시간 Actions 실패·가드 훅·라이브 버전 → 카톡 나와의 채팅+푸시. 수정·푸시 안 함.
+  · "아침 일정 브리핑 (카톡)" `trig_01VkXZUG57L91L7rGKYw8dxp` 매일 09:00 — 구글 캘린더 → 카톡 나와의 채팅+푸시(10·25일 카드 결제일 안내). 옛 `trig_01RfbwUWpZjgZ2mmJZBkdG63`(세션 01AWhdz…)는 **꺼 둠**.
   · 새 세션에서 옮기려면: get_trigger로 프롬프트를 읽어 같은 내용으로 이 새 세션에 create_trigger(기본 모드 — 이 세션으로) → 옛 것은 update_trigger enabled=false. ⚠️ "새 세션 생성" 방식은 커넥터(카톡·캘린더)가 안 붙어 실패 — 쓰지 말 것.
     묶인 세션을 보관(종료)하면 예약 작업도 멈춤 — 새 세션 시작 시 옮길지 사용자에게 물을 것.
   · 경매 보고서 2개는 카톡 전환 안 함(사용자 결정).
