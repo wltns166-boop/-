@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.23-1</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.24-1</div>
   </div>
 </div>
 
@@ -18847,6 +18847,8 @@ async function _saveNoticeDo(){
   };
   // 상단고정(pin) 승계(2026-09-08 리뷰) — obj 통째 교체라 빠뜨리면 [수정]만 해도 고정이 조용히 풀림
   if(idx!==''&&not[+idx]&&not[+idx].pin) obj.pin=1;
+  // DB신청 자동 공지 표시(2026-12-24) 승계 — 빠지면 다음 [설정] 저장 때 같은 달 공지가 하나 더 생김
+  if(idx!==''&&not[+idx]&&not[+idx].dbqym) obj.dbqym=not[+idx].dbqym;
   // 첨부 이미지 보기 방식(2026-09-08) — 'swipe'(좌우, 자료실 스타일)|'scroll'(위아래)
   try{ var _vmR=document.querySelector('input[name="mn_vm"]:checked'); obj.vm=(_vmR&&_vmR.value==='scroll')?'scroll':'swipe'; }catch(e){ obj.vm='swipe'; }
   // 분류(2026-09-29) — '시책'|'교육'|'프로모션', 일반은 필드 없음
@@ -32027,7 +32029,7 @@ function dbqCfgOpen(){ if(!_dbqAdmin()){ toast('설정은 담당 관리자만 �
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="bp bnv" data-dbqc="add">＋ 업체 추가</button><button class="bp bnv" data-dbqc="prev">지난달 설정 가져오기</button><button class="bp bnv" data-dbqc="def">기본 업체 목록으로</button></div>'
     +'<div class="dbuscroll"><table class="dbqtb" data-mkeep><thead><tr><th>업체명</th><th>권역</th><th>금액(만원)</th><th>수량(비우면 제한 없음)</th><th></th></tr></thead><tbody id="dbq_c_tb"></tbody></table></div>'
     +'<div class="dbunote" style="margin-top:8px">업체를 지우거나 이름을 바꾸면 이미 들어온 신청의 그 줄도 함께 사라지거나 바뀝니다. 금액은 1건당 만원 단위(예: 6.5).</div>'
-    +'<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="bp bnv" data-dbqc="save">저장</button></div></div>';
+    +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap"><label style="display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;cursor:pointer"><input type="checkbox" id="dbq_c_pop" checked style="width:16px;height:16px">저장하면 메인화면 팝업 공지 올리기 (오늘 ~ 마감일)</label><button class="bp bnv" data-dbqc="save">저장</button></div></div>';
   document.body.appendChild(ov); ov._items=items; _dbqCfgRows(ov);
   ov.querySelector('#dbq_c_ym').addEventListener('change',function(){ var m=_dbqCfgOf(this.value);   // 이미 있는 달이면 그 달 설정을 불러옴(업체 id 유지 — 들어온 신청이 끊기지 않게, 리뷰 반영)
     if(m){ ov._items=m.items.map(function(x){ return Object.assign({},x); }); g('dbq_c_until').value=m.until||''; _dbqCfgRows(ov); toast(_dbqYmLbl(m.ym)+' 설정을 불러왔습니다'); } });
@@ -32061,8 +32063,36 @@ function _dbqCfgSave(ov){ var db=_abDb(); if(!db||!_dbqAdmin()) return; _dbqCfgC
   if(bad){ toast('확인해 주세요: '+bad+(bad.indexOf('금액')>=0?'이 비어 있습니다':' — 같은 권역에 같은 업체가 두 번 있습니다')); return; }
   var ex=_dbqCfgOf(ym); if(ex){ var gone=ex.items.filter(function(o){ return !c.items.some(function(n){ return n.id===o.id; }); }); var used=gone.filter(function(o){ return window._dbqSt.ym===ym&&_dbqUsed(o.id,'')>0; });
     if(used.length&&!confirm('이미 신청이 들어온 업체를 지웠습니다: '+used.map(function(o){ return o.rg+' '+o.nm; }).join(', ')+'\n그 신청 수량은 표와 양식에서 빠집니다. 저장할까요?')) return; }
-  db.collection('dbreqm').doc(ym).set({ym:ym,until:until,items:c.items,ts:Date.now(),by:cu.name}).then(function(){ toast(_dbqYmLbl(ym)+' 설정을 저장했습니다'); ov.remove(); window._dbqSt.ym=ym; rDbq(); })
+  var popOn=!!(g('dbq_c_pop')&&g('dbq_c_pop').checked);
+  db.collection('dbreqm').doc(ym).set({ym:ym,until:until,items:c.items,ts:Date.now(),by:cu.name}).then(function(){ ov.remove(); window._dbqSt.ym=ym; rDbq();
+      var pm=''; if(popOn){ try{ pm=_dbqNotice(ym,until,c.items); }catch(e){ pm=' (팝업 공지는 올리지 못했습니다)'; } }
+      toast(_dbqYmLbl(ym)+' 설정을 저장했습니다'+pm); })
     .catch(function(e){ toast('저장하지 못했습니다: '+(e&&e.message||e)); }); }
+// DB신청 팝업 공지 (2026-12-24 백동현 요청 "신청 날짜 설정하면 전처럼 팝업 공지") — [설정] 저장 때 체크돼 있으면 공지사항에 올리고 오늘~마감일 메인화면 팝업.
+// 같은 달은 공지 1건만(dbqym 표시로 찾아 고쳐 씀 — 다시 저장해도 중복 안 생김). 그림은 11/23 안내 공지의 'DB신청 안내' 사진을 그대로 붙임.
+var DBQ_NOTICE_IMG={name:'DB신청 안내.jpg',type:'image/jpeg',path:'notice_files/1795396769214_kpu67/DB신청 안내.jpg',url:'https://firebasestorage.googleapis.com/v0/b/team-tops-intranet.firebasestorage.app/o/notice_files%2F1795396769214_kpu67%2FDB%EC%8B%A0%EC%B2%AD%20%EC%95%88%EB%82%B4.jpg?alt=media&token=82584d15-c936-423c-ac02-87a43ee5143c'};
+function _dbqMD(d){ var w='일월화수목금토'.charAt(new Date(d+'T12:00:00+09:00').getUTCDay()); return Number(d.slice(5,7))+'/'+Number(d.slice(8,10))+'('+w+')'; }
+function _dbqNotice(ym,until,items){
+  if(!Array.isArray(not)) return ' (팝업 공지는 올리지 못했습니다)';
+  var today=td(), lbl=_dbqYmLbl(ym);
+  var lines=DBQ_RG.map(function(rg){ var a=items.filter(function(it){ return it.rg===rg; }); if(!a.length) return '';
+    return '['+rg+'] '+a.map(function(it){ return it.nm+' '+it.price+'만원'+(it.qty>0?'(한도 '+it.qty+'건)':''); }).join(' · '); }).filter(Boolean).join('\n');
+  var content='■ '+lbl+' 배정 DB 신청을 받습니다.\n· 신청 마감: '+_dbqMD(until)+'까지 (마감일 당일까지 신청·수정·취소 가능)\n\n'
+    +'■ 업체·금액(1건당)\n'+lines+'\n\n'
+    +'■ 신청 방법\n ① DB관리 › DB신청 ② 업체·권역별 수량 입력 → [신청하기] ③ DB사용료 입금(카카오뱅크 3333-28-9238661 백동현) 후 [입금완료] 누르기\n · 인카DB는 각자 전산에서 신청\n\n※ 화면이 예전 그대로면 새로고침(F5) 해 주세요.';
+  var now=new Date(), dt=tds()+' '+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  var k=not.findIndex(function(n){ return n&&n.dbqym===ym; }), old=k>=0?not[k]:null;
+  var obj={title:'[DB신청] '+lbl+' 배정 DB 신청 — '+_dbqMD(until)+' 마감',content:content,date:tds(),datetime:dt,author:cu?cu.name:'',
+    files:[Object.assign({},DBQ_NOTICE_IMG)],trackRead:false,vm:'scroll',dbqym:ym,
+    nid:old&&old.nid?old.nid:('n'+Date.now()+Math.random().toString(36).slice(2,6))};
+  if(old&&old.pin) obj.pin=1;
+  var pop=until>=today; if(pop){ obj.popup=1; obj.popS=today; obj.popE=until; }
+  if(old) not[k]=obj; else not.push(obj);
+  sv('tops_not',not);
+  try{ rNotices(); rNoticePage(); }catch(e){}
+  if(!old){ try{ pushNotify('ALL','새 공지사항',obj.title,'/'); }catch(e){} }
+  return pop?(old?' · 팝업 공지도 고쳤습니다':' · 팝업 공지를 올렸습니다')+' ('+_dbqMD(today)+'~'+_dbqMD(until)+')':' · 마감일이 지나 공지만 올리고 팝업은 띄우지 않았습니다';
+}
 // 신청 양식(VISION본부 시트) 자동 기입 — 탑스지점 줄에 권역·업체별 합계, 직할·white지점 줄은 빈칸(기존 양식 그대로), 둘째 시트는 신청자별 내역
 // [신청 양식 받기] (2026-11-25 백동현 요청 "기존에 준 양식을 최대한 살려서 — 다른 사람들도 기입해야 함"):
 // 백동현이 준 원본 엑셀(form/dbq-form.xlsx)을 그대로 열어(XLSX.CFB — zip) 칸 값만 바꿔 넣는다 — 글꼴·색·테두리·열 너비·수식·'본부직할' 시트 등은 원본 그대로.
