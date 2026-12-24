@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.24-2</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.24-3</div>
   </div>
 </div>
 
@@ -24636,7 +24636,7 @@ function _wcrDraw(force){
     var lbl=(i+1)+'주차 <span style="color:#778;font-size:11.5px">('+(s.getMonth()+1)+'/'+s.getDate()+'~'+(e.getMonth()+1)+'/'+e.getDate()+')</span>';
     if(r){ sub++; WC_FIELDS.forEach(function(f){ tot[f.k]+=(+r[f.k]||0); }); }
     var cells=WC_FIELDS.map(function(f){ return '<td style="padding:6px 4px;border:1px solid #d5d9ea;text-align:center">'+(r&&r[f.k]!=null?_esc(r[f.k]):'-')+'</td>'; }).join('');
-    var stc='<td style="padding:6px;border:1px solid #d5d9ea;text-align:center;white-space:nowrap;font-size:12.5px">'+(r?'<span style="color:#1a7040;font-weight:700">제출</span><br><span style="color:#667">'+_esc(_wcTsFmt(r.ts))+'</span>':'<span style="color:#c04040">미제출</span>')+'</td>';
+    var stc='<td style="padding:6px;border:1px solid #d5d9ea;text-align:center;word-break:keep-all;font-size:12px">'+(r?'<span style="color:#1a7040;font-weight:700">제출</span><br><span style="color:#667">'+_esc(_wcTsFmt(r.ts)).replace('일','일<br>')+'</span>':'<span style="color:#c04040">미제출</span>')+'</td>';
     var fb=(r&&r.fb&&r.fb.note)?r.fb:null, fbh;
     if(!r) fbh='<span style="color:#99a">미제출 주는 피드백을 남길 수 없습니다.</span>';
     else if(admin){
@@ -24654,7 +24654,7 @@ function _wcrDraw(force){
     +'<div style="font-size:18px;font-weight:800">'+_esc(st.nm)+' · 주마감 월간 보고서</div>'
     +'<div style="display:flex;align-items:center;gap:8px"><button class="bp bnv" onclick="wcrMove(-1)" style="padding:4px 10px">‹</button><b style="min-width:96px;text-align:center">'+y+'년 '+mo+'월</b><button class="bp bnv" onclick="wcrMove(1)" style="padding:4px 10px">›</button>'
     +'<span onclick="wcrClose()" style="cursor:pointer;font-size:22px;margin-left:8px;color:#556">×</span></div></div>'
-    +'<div style="overflow-x:auto"><table data-mkeep style="border-collapse:collapse;width:100%;font-size:13.5px;color:#1a1f3a"><thead><tr>'+th+'</tr></thead><tbody>'+rows+totRow+'</tbody></table></div>'
+    +'<div style="overflow-x:auto"><table data-mkeep style="border-collapse:collapse;width:100%;table-layout:fixed;font-size:13.5px;color:#1a1f3a"><colgroup><col style="width:128px">'+WC_FIELDS.map(function(){ return '<col>'; }).join('')+'<col></colgroup><thead><tr>'+th+'</tr></thead><tbody>'+rows+totRow+'</tbody></table></div>'
     +'<div style="font-size:12px;color:#778;margin-top:10px">주차는 그 주 월요일이 속한 달 기준입니다. '+(admin?'피드백은 주차마다 [저장]을 눌러야 반영됩니다.':'피드백은 관리자만 작성할 수 있습니다.')+'</div></div>';
 }
 function wcrSave(wk){
