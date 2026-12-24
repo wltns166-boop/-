@@ -158,7 +158,7 @@ canvas#gc{position:fixed;inset:0;z-index:0;pointer-events:none;}
 .ntabs{display:flex;gap:6px;flex-wrap:wrap}
 .ntab{padding:6px 16px;border:1px solid rgba(80,90,180,.3);border-radius:18px;background:#fff;color:#4a5690;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .ntab.on{background:#4858cc;border-color:#4858cc;color:#fff}
-body:has(#notpop_pop) .toast,body:has(#cbp_pop) .toast,body:has(#bday_pop) .toast{z-index:100001} /* 공지 팝업(100000) 위에서도 안내 토스트가 보이게 */
+body:has(#notpop_pop) .toast,body:has(#cbp_pop) .toast,body:has(#bday_pop) .toast,body:has(#wcr_pop) .toast{z-index:100001} /* 공지 팝업(100000) 위에서도 안내 토스트가 보이게 */
 .ntabs.sm .ntab{padding:3px 12px;font-size:12.5px}
 .npop{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 6px;border-radius:4px;margin-left:6px;white-space:nowrap}
 .npop.on{background:rgba(72,88,204,.1);color:#3848b8;border:1px solid rgba(72,88,204,.3)}
@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.24-1</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.24-2</div>
   </div>
 </div>
 
@@ -5309,7 +5309,7 @@ function startRealtimeSync(){
     if(Array.isArray(d.mhx)){ try{ _mhxMigrate(d.mhx, d.mhxMig); }catch(e){} }   // 옛 버전 기기가 다시 써 넣은 병력정리 → 컬렉션으로 옮김(표시는 컬렉션 구독이 담당)
     if(d.consults){ consults=d.consults; try{ localStorage.setItem('tops_consults',JSON.stringify(consults)); }catch(e){ console.warn('localStorage tops_consults 저장 실패:',e); } changed=true; }
     if(d.dbInfo)  { dbInfo=d.dbInfo; try{ localStorage.setItem('tops_dbInfo',JSON.stringify(dbInfo)); }catch(e){ console.warn('localStorage tops_dbInfo 저장 실패:',e); } changed=true; }
-    if(d.wclose)  { wclose=d.wclose; try{ localStorage.setItem('tops_wclose',JSON.stringify(wclose)); }catch(e){} changed=true; }
+    if(d.wclose)  { wclose=d.wclose; try{ localStorage.setItem('tops_wclose',JSON.stringify(wclose)); }catch(e){} changed=true; try{ if(window._wcrSt) _wcrDraw(false); }catch(e){} }
     if(Array.isArray(d.wcwriters)){ wcWriters=d.wcwriters; try{ localStorage.setItem('tops_wcwriters',JSON.stringify(wcWriters)); }catch(e){} changed=true; }
     if(d.homebg&&typeof d.homebg==='object'&&!Array.isArray(d.homebg)){ _homeBg=d.homebg; try{ localStorage.setItem('tops_homebg',JSON.stringify(_homeBg)); }catch(e){} try{ _homeBgApply(); }catch(e){} }
     if(d.meetings){ meetings=d.meetings; try{ localStorage.setItem('tops_meetings',JSON.stringify(meetings)); }catch(e){} changed=true; }
@@ -5863,6 +5863,7 @@ function login(){
   });
 }
 function logout(){
+  try{ var _wp=document.getElementById('wcr_pop'); if(_wp) _wp.remove(); window._wcrSt=null; }catch(e){}
   window._claimResumeDone=false;
   try{ _ibClear(); }catch(e){}   // 일상배상 경위서 입력(고객 개인정보) 비움
   try{ _vpFix(0); }catch(e){}
@@ -24506,9 +24507,9 @@ function rWClose(){
   //   직급(예비팀장↑)과 실제 소속관계(팀장) 둘 다 허용해 누구든 자기 팀을 수정할 수 있게 한다.
   var canEdit=((typeof _isLeader==='function')&&_isLeader())||(myTeam===null)||(roster.length>1);
   var thead=g('wc_thead');
-  if(thead) thead.innerHTML='<tr><th style="text-align:left;min-width:90px">이름</th>'+WC_FIELDS.map(function(f){return '<th style="min-width:64px;text-align:center;font-size:13px">'+f.label+'</th>';}).join('')+'<th style="text-align:center">상태</th><th style="text-align:center;white-space:nowrap">제출시기</th>'+(canEdit?'<th style="text-align:center">관리</th>':'')+'</tr>';
+  if(thead) thead.innerHTML='<tr><th style="text-align:left;min-width:90px">이름</th>'+WC_FIELDS.map(function(f){return '<th style="min-width:64px;text-align:center;font-size:13px">'+f.label+'</th>';}).join('')+'<th style="text-align:center">상태</th><th style="text-align:center;white-space:nowrap">제출시기</th>'+(canEdit?'<th style="text-align:center">관리</th>':'')+'<th style="text-align:center">보고서</th></tr>';
   var tb=g('wcl_tb'); if(!tb) return;
-  if(!roster.length){ tb.innerHTML='<tr><td colspan="'+(WC_FIELDS.length+3+(canEdit?1:0))+'" class="em" style="padding:24px">표시할 대상이 없습니다.</td></tr>'; return; }
+  if(!roster.length){ tb.innerHTML='<tr><td colspan="'+(WC_FIELDS.length+4+(canEdit?1:0))+'" class="em" style="padding:24px">표시할 대상이 없습니다.</td></tr>'; return; }
   tb.innerHTML=roster.map(function(nm){
     var r=wcRec(nm,_wcCur);
     var done=!!r;
@@ -24516,6 +24517,7 @@ function rWClose(){
     // 함정 A: 핸들러에 배열 인덱스가 아닌 고유 식별자(이름)를 넘긴다.
     var oc=('editWCFor('+JSON.stringify(nm)+')').replace(/"/g,'&quot;');
     var editCell=canEdit?'<td style="text-align:center"><button onclick="'+oc+'" style="padding:3px 12px;font-size:12.5px;background:rgba(80,80,200,.12);border:1px solid rgba(80,80,200,.32);border-radius:6px;color:#3a40cc;cursor:pointer;font-family:inherit;white-space:nowrap"><i class="ti ti-pencil"></i> 수정</button></td>':'';
+    editCell+='<td style="text-align:center"><button class="bp bnv" data-wcrnm="'+_esc(nm)+'" onclick="wcrOpen(this.getAttribute(\'data-wcrnm\'))" style="padding:3px 12px;font-size:12.5px;white-space:nowrap">보기</button></td>';
     return '<tr'+(nm===myName?' style="background:rgba(72,88,204,.06)"':'')+'>'
       +'<td style="font-weight:600;text-align:left">'+nm+'</td>'+cells
       +'<td style="text-align:center">'+(done?'<span style="color:#1a7040;font-weight:700">제출완료</span>':'<span style="color:#c04040">미제출</span>')+'</td>'
@@ -24536,6 +24538,7 @@ function saveWClose(){
   if(!myName){ toast('로그인 정보를 확인할 수 없습니다.'); return; }
   var obj={m:myName,week:_wcCur,ts:Date.now()};
   WC_FIELDS.forEach(function(f){ var el=g('wc_'+f.k); obj[f.k]=el?(+el.value||0):0; });
+  var _pv=wcRec(myName,_wcCur); if(_pv&&_pv.fb) obj.fb=_pv.fb;   // 관리자 피드백 보존
   var i=wclose.findIndex(function(r){return r.m===myName&&r.week===_wcCur;});
   if(i>=0) wclose[i]=obj; else wclose.push(obj);
   sv('tops_wclose',wclose);
@@ -24572,12 +24575,104 @@ function saveWCEdit(){
   var obj={m:name,week:week,ts:(prev&&prev.ts)||Date.now()};   // 원래 제출시각 보존
   WC_FIELDS.forEach(function(f){ var el=g('wced_'+f.k); obj[f.k]=el?(+el.value||0):0; });
   if(cu&&cu.name){ obj.editedBy=cu.name; obj.editedTs=Date.now(); }   // 수정 이력 기록
+  if(prev&&prev.fb) obj.fb=prev.fb;   // 관리자 피드백 보존
   var i=wclose.findIndex(function(r){return r.m===name&&r.week===week;});
   if(i>=0) wclose[i]=obj; else wclose.push(obj);
   sv('tops_wclose',wclose);
   g('m_wcedit').classList.remove('open');
   toast(name+'님 보고가 수정되었습니다.');
   rWClose();
+}
+
+// ===== 주마감 개인 월간 보고서 + 관리자 주차별 피드백 (2026-12-24 박지순 요청) =====
+// 팀 제출 현황 [보고서] 열의 [보기] → 그 사람의 그 달(주의 월요일 기준) 주마감 전체 + 주차마다 관리자 피드백(wclose[].fb={note,by,ts}).
+//   피드백 작성은 관리자만, 열람은 표를 볼 수 있는 사람. 미제출 주는 피드백 불가(가짜 제출 기록 방지).
+function _wcrYmOf(key){ return String(key||'').slice(0,7); }
+function _wcrWeeks(ym){
+  var y=+ym.slice(0,4), m=+ym.slice(5,7)-1, out=[];
+  var d=new Date(y,m,1); d=wcMonday(d); if(d.getMonth()!==m) d.setDate(d.getDate()+7);
+  while(d.getMonth()===m){ out.push(wcKey(d)); d.setDate(d.getDate()+7); }
+  return out;
+}
+function _wcrCan(name){
+  var team=(typeof getMyTeam==='function')?getMyTeam():null;
+  return team===null||team.indexOf(name)>=0||(cu&&cu.name===name);
+}
+function wcrOpen(name){
+  if(!name||!_wcrCan(name)){ toast('볼 수 있는 대상이 아닙니다.'); return; }
+  window._wcrSt={nm:name, ym:_wcrYmOf(_wcCur)};
+  _wcrDraw(true);
+}
+function wcrClose(){
+  if(_wcrDirty()&&!confirm('저장하지 않은 피드백이 있습니다. 닫을까요?')) return;
+  var p=document.getElementById('wcr_pop'); if(p) p.remove(); window._wcrSt=null;
+}
+function _wcrDirty(){
+  var p=document.getElementById('wcr_pop'); if(!p) return false;
+  return Array.prototype.some.call(p.querySelectorAll('textarea[data-wcrwk]'),function(t){ return t.value!==t.getAttribute('data-orig'); });
+}
+function wcrMove(d){
+  var st=window._wcrSt; if(!st) return;
+  if(_wcrDirty()&&!confirm('저장하지 않은 피드백이 있습니다. 다른 달로 갈까요?')) return;
+  var y=+st.ym.slice(0,4), m=+st.ym.slice(5,7)-1+d; var dt=new Date(y,m,1);
+  st.ym=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');
+  _wcrDraw(true);
+}
+function _wcrDraw(force){
+  var st=window._wcrSt; if(!st) return;
+  if(!force&&_wcrDirty()) return;   // 입력 중이면 실시간 수신 재렌더 생략
+  var p=document.getElementById('wcr_pop');
+  if(!p){
+    p=document.createElement('div'); p.id='wcr_pop';
+    p.style.cssText='position:fixed;inset:0;z-index:9998;background:rgba(10,16,40,.55);display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto';
+    p.addEventListener('mousedown',function(e){ if(e.target===p) wcrClose(); });
+    document.body.appendChild(p);
+  }
+  var admin=_isAdmin(), weeks=_wcrWeeks(st.ym), y=+st.ym.slice(0,4), mo=+st.ym.slice(5,7);
+  var tot={}, sub=0; WC_FIELDS.forEach(function(f){ tot[f.k]=0; });
+  var th='<th style="padding:7px 6px;border:1px solid #d5d9ea;background:#eef1fb;white-space:nowrap">주차</th>'+WC_FIELDS.map(function(f){ return '<th style="padding:7px 4px;border:1px solid #d5d9ea;background:#eef1fb;font-size:12.5px">'+_esc(f.label)+'</th>'; }).join('')+'<th style="padding:7px 6px;border:1px solid #d5d9ea;background:#eef1fb">제출</th>';
+  var rows=weeks.map(function(wk,i){
+    var r=wcRec(st.nm,wk), s=new Date(wk), e=new Date(wk); e.setDate(e.getDate()+6);
+    var lbl=(i+1)+'주차 <span style="color:#778;font-size:11.5px">('+(s.getMonth()+1)+'/'+s.getDate()+'~'+(e.getMonth()+1)+'/'+e.getDate()+')</span>';
+    if(r){ sub++; WC_FIELDS.forEach(function(f){ tot[f.k]+=(+r[f.k]||0); }); }
+    var cells=WC_FIELDS.map(function(f){ return '<td style="padding:6px 4px;border:1px solid #d5d9ea;text-align:center">'+(r&&r[f.k]!=null?_esc(r[f.k]):'-')+'</td>'; }).join('');
+    var stc='<td style="padding:6px;border:1px solid #d5d9ea;text-align:center;white-space:nowrap;font-size:12.5px">'+(r?'<span style="color:#1a7040;font-weight:700">제출</span><br><span style="color:#667">'+_esc(_wcTsFmt(r.ts))+'</span>':'<span style="color:#c04040">미제출</span>')+'</td>';
+    var fb=(r&&r.fb&&r.fb.note)?r.fb:null, fbh;
+    if(!r) fbh='<span style="color:#99a">미제출 주는 피드백을 남길 수 없습니다.</span>';
+    else if(admin){
+      var v=fb?fb.note:'';
+      fbh='<textarea data-wcrwk="'+wk+'" data-orig="'+_esc(v)+'" rows="2" maxlength="1000" placeholder="관리자 피드백을 입력하세요" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #c9cee3;border-radius:6px;font-family:inherit;font-size:13.5px;color:#111;background:#fff;resize:vertical">'+_esc(v)+'</textarea>'
+        +'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;gap:8px"><span style="font-size:11.5px;color:#778">'+(fb?('작성 '+_esc(fb.by||'')+' · '+_esc(_wcTsFmt(fb.ts))):'아직 피드백 없음')+'</span>'
+        +'<button class="bp bnv" data-wcrsv="'+wk+'" onclick="wcrSave(this.getAttribute(\'data-wcrsv\'))" style="padding:4px 14px;font-size:12.5px">저장</button></div>';
+    } else fbh=fb?('<div style="white-space:pre-wrap;color:#222">'+_esc(fb.note)+'</div><div style="font-size:11.5px;color:#778;margin-top:3px">'+_esc(fb.by||'')+' · '+_esc(_wcTsFmt(fb.ts))+'</div>'):'<span style="color:#99a">피드백 없음</span>';
+    return '<tr><td style="padding:6px;border:1px solid #d5d9ea;white-space:nowrap;font-weight:600">'+lbl+'</td>'+cells+stc+'</tr>'
+      +'<tr><td style="padding:6px;border:1px solid #d5d9ea;background:#fafbff;font-size:12.5px;color:#3a40cc;font-weight:700;white-space:nowrap">관리자 피드백</td><td colspan="'+(WC_FIELDS.length+1)+'" style="padding:7px 9px;border:1px solid #d5d9ea;background:#fafbff">'+fbh+'</td></tr>';
+  }).join('');
+  var totRow='<tr style="background:#eef1fb;font-weight:700"><td style="padding:7px 6px;border:1px solid #d5d9ea">월 합계</td>'+WC_FIELDS.map(function(f){ return '<td style="padding:7px 4px;border:1px solid #d5d9ea;text-align:center">'+tot[f.k]+'</td>'; }).join('')+'<td style="padding:7px 6px;border:1px solid #d5d9ea;text-align:center">'+sub+' / '+weeks.length+'</td></tr>';
+  p.innerHTML='<div style="background:#fff;color:#1a1f3a;border-radius:12px;width:min(1080px,98vw);padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)">'
+    +'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">'
+    +'<div style="font-size:18px;font-weight:800">'+_esc(st.nm)+' · 주마감 월간 보고서</div>'
+    +'<div style="display:flex;align-items:center;gap:8px"><button class="bp bnv" onclick="wcrMove(-1)" style="padding:4px 10px">‹</button><b style="min-width:96px;text-align:center">'+y+'년 '+mo+'월</b><button class="bp bnv" onclick="wcrMove(1)" style="padding:4px 10px">›</button>'
+    +'<span onclick="wcrClose()" style="cursor:pointer;font-size:22px;margin-left:8px;color:#556">×</span></div></div>'
+    +'<div style="overflow-x:auto"><table data-mkeep style="border-collapse:collapse;width:100%;font-size:13.5px;color:#1a1f3a"><thead><tr>'+th+'</tr></thead><tbody>'+rows+totRow+'</tbody></table></div>'
+    +'<div style="font-size:12px;color:#778;margin-top:10px">주차는 그 주 월요일이 속한 달 기준입니다. '+(admin?'피드백은 주차마다 [저장]을 눌러야 반영됩니다.':'피드백은 관리자만 작성할 수 있습니다.')+'</div></div>';
+}
+function wcrSave(wk){
+  var st=window._wcrSt; if(!st) return;
+  if(!_isAdmin()){ toast('관리자만 피드백을 남길 수 있습니다.'); return; }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(wk||'')) return;
+  var p=document.getElementById('wcr_pop'), ta=p&&p.querySelector('textarea[data-wcrwk="'+wk+'"]'); if(!ta) return;
+  var v=ta.value.trim().slice(0,1000);
+  var r=wcRec(st.nm,wk); if(!r){ toast('그 주 주마감이 없어 저장할 수 없습니다.'); return; }
+  if(!v&&r.fb&&r.fb.note&&!confirm('피드백을 지울까요?')) return;
+  if(v) r.fb={note:v,by:(cu&&cu.name)||'',ts:Date.now()}; else delete r.fb;
+  sv('tops_wclose',wclose);
+  ta.setAttribute('data-orig',ta.value);
+  toast(v?'피드백이 저장되었습니다.':'피드백을 지웠습니다.');
+  var keep={}; Array.prototype.forEach.call(p.querySelectorAll('textarea[data-wcrwk]'),function(t){ if(t!==ta&&t.value!==t.getAttribute('data-orig')) keep[t.getAttribute('data-wcrwk')]=t.value; });
+  _wcrDraw(true);
+  var p2=document.getElementById('wcr_pop');
+  if(p2) Object.keys(keep).forEach(function(k){ var t=p2.querySelector('textarea[data-wcrwk="'+k+'"]'); if(t) t.value=keep[k]; });
 }
 
 // ===== 주마감 팀별 보기·작성대상자·보고서식 (2026-08-03) =====
