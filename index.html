@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.24-4</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.28-1</div>
   </div>
 </div>
 
@@ -2342,6 +2342,25 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
               </label>
               <label style="display:flex;align-items:center;gap:6px;font-size:15px;cursor:pointer;padding:6px 14px;border:1px solid rgba(80,80,200,.2);border-radius:7px;background:#f8f9ff">
                 <input type="checkbox" name="exam_apply" value="제3보" style="accent-color:#4858cc;width:15px;height:15px"> <span style="color:#1a1a2e">제3보</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 신청 지역 (2026-12-28 박지순 요청 — 서울·부산·대전·광주 중 하나) -->
+          <div class="fg">
+            <div class="fl">신청 지역</div>
+            <div style="display:flex;gap:16px;margin-top:6px;flex-wrap:wrap">
+              <label style="display:flex;align-items:center;gap:6px;font-size:15px;cursor:pointer;padding:6px 14px;border:1px solid rgba(80,80,200,.2);border-radius:7px;background:#f8f9ff">
+                <input type="radio" name="exam_region" value="서울" style="accent-color:#4858cc;width:15px;height:15px"> <span style="color:#1a1a2e">서울</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:15px;cursor:pointer;padding:6px 14px;border:1px solid rgba(80,80,200,.2);border-radius:7px;background:#f8f9ff">
+                <input type="radio" name="exam_region" value="부산" style="accent-color:#4858cc;width:15px;height:15px"> <span style="color:#1a1a2e">부산</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:15px;cursor:pointer;padding:6px 14px;border:1px solid rgba(80,80,200,.2);border-radius:7px;background:#f8f9ff">
+                <input type="radio" name="exam_region" value="대전" style="accent-color:#4858cc;width:15px;height:15px"> <span style="color:#1a1a2e">대전</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:15px;cursor:pointer;padding:6px 14px;border:1px solid rgba(80,80,200,.2);border-radius:7px;background:#f8f9ff">
+                <input type="radio" name="exam_region" value="광주" style="accent-color:#4858cc;width:15px;height:15px"> <span style="color:#1a1a2e">광주</span>
               </label>
             </div>
           </div>
@@ -14007,7 +14026,7 @@ function drBuild(){
       var _exYm=String(D||'').slice(0,7)||_mfNow();
       var el2=(Array.isArray(exams)?exams:[]).filter(function(e){ return e&&(_examFirstYm(e)||'')<=_exYm&&(!TEAM||(inT(e.submitter)||inT(e.belong)||inT(e.name))); });
       return {t:'시험신청', h:el2.length?tbl(['이름','소속','접수과목','합격과목','시험일','접수'],
-        el2.map(function(e){ return [_esc(e.name||'-'),_esc(e.belong||'-'),_esc((e.apply||[]).join(', ')||'-'),_esc((e.pass||[]).join(', ')||'-'),_esc(e.examDate||'-'),okTag(_examDoneIn(e,_exYm),'완료','미완료')]; }))
+        el2.map(function(e){ return [_esc(e.name||'-'),_esc(e.belong||'-'),_esc(((e.apply||[]).join(', ')||'-')+(e.region?' ('+e.region+')':'')),_esc((e.pass||[]).join(', ')||'없음'),_esc(e.examDate||'-'),okTag(_examDoneIn(e,_exYm),'완료','미완료')]; }))
         :emptyMsg('시험 신청 내역이 없습니다.')};
     }
     if(src==='join'||src==='edu'){ // 입사준비/교육준비 — 신입 관리 데이터
@@ -38171,8 +38190,9 @@ function rExam(){
   tb.innerHTML=visibleExams.map(function(e,vi){
     var i=exams.indexOf(e);
     var eid=(e.id||'');
-    var passStr=_esc(e.pass&&e.pass.length?e.pass.join(', '):'-');
-    var applyStr=_esc(e.apply&&e.apply.length?e.apply.join(', '):'-');
+    var passStr=_esc(e.pass&&e.pass.length?e.pass.join(', '):'없음');
+    var applyStr=_esc(e.apply&&e.apply.length?e.apply.join(', '):'-')
+      +(e.region?'<div style="font-size:12px;color:#666;font-weight:500;margin-top:2px">지역: '+_esc(e.region)+'</div>':'');
     // 접수완료여부 - 1줄, 관리자 클릭 가능
     var doneCell, eDone=_examDoneIn(e,vYm);
     var vLab='<div style="font-size:11px;color:#8a90aa;margin-top:2px">'+(+vYm.slice(5,7))+'월</div>';
@@ -38207,7 +38227,7 @@ function rExam(){
       +'<td style="font-weight:600;font-size:15px">'+_esc(e.name)+'</td>'
       +'<td style="font-size:14px;color:#555;line-height:1.4">'+belongCell+'</td>'
       +'<td style="font-size:13px;color:#444;white-space:nowrap">'+_examYmLabel(_examFirstYm(e))+'</td>'
-      +'<td style="font-size:14px;color:#1a8a40;font-weight:600">'+passStr+'</td>'
+      +'<td style="font-size:14px;'+(e.pass&&e.pass.length?'color:#1a8a40;font-weight:600':'color:#888')+'">'+passStr+'</td>'
       +'<td style="font-size:14px;color:#4858cc;font-weight:600">'+applyStr+'</td>'
       +'<td style="text-align:center;white-space:nowrap">'+doneCell+'</td>'
       +'<td style="font-size:14px;color:#444">'+_esc(e.examDate||'-')+'</td>'
@@ -38232,6 +38252,7 @@ function toggleExamForm(){
     ['exam_name','exam_belong','exam_rrn','exam_phone','exam_email','exam_addr','exam_date'].forEach(function(id){var el=g(id);if(el)el.value='';});
     document.querySelectorAll('input[name="exam_apply"]').forEach(function(cb){cb.checked=false;});
     document.querySelectorAll('input[name="exam_pass"]').forEach(function(cb){cb.checked=false;});
+    document.querySelectorAll('input[name="exam_region"]').forEach(function(r){r.checked=false;});
     document.querySelectorAll('input[name="exam_type"]').forEach(function(r){r.checked=false;});
     g('exam_edit_idx').value='';
     var db=g('exam_del_btn');if(db)db.style.display='none';
@@ -38256,6 +38277,7 @@ function saveExam(){
   var pass=[];
   document.querySelectorAll('input[name="exam_pass"]:checked').forEach(function(cb){pass.push(cb.value);});
   var typeEl=document.querySelector('input[name="exam_type"]:checked');
+  var regEl=document.querySelector('input[name="exam_region"]:checked');
   var obj={
     name:name,
     belong:(g('exam_belong')||{value:''}).value.trim(),
@@ -38263,7 +38285,7 @@ function saveExam(){
     phone:(g('exam_phone')||{value:''}).value.trim(),
     email:(g('exam_email')||{value:''}).value.trim(),
     addr:(g('exam_addr')||{value:''}).value.trim(),
-    apply:apply, pass:pass,
+    apply:apply, pass:pass, region:regEl?regEl.value:'',
     type:typeEl?typeEl.value:'',
     done:false, examDate:(g('exam_date')||{value:''}).value.trim(), ticket:false,
     regDate:tds(),
@@ -38306,6 +38328,7 @@ function editExam(i,eid){
   var edt=g('exam_date'); if(edt)edt.value=e.examDate||'';
   document.querySelectorAll('input[name="exam_apply"]').forEach(function(cb){cb.checked=e.apply&&e.apply.includes(cb.value);});
   document.querySelectorAll('input[name="exam_pass"]').forEach(function(cb){cb.checked=e.pass&&e.pass.includes(cb.value);});
+  document.querySelectorAll('input[name="exam_region"]').forEach(function(r){r.checked=r.value===e.region;});
   document.querySelectorAll('input[name="exam_type"]').forEach(function(r){r.checked=r.value===e.type;});
   g('exam_edit_idx').value=(e.id||String(k));
   var db=g('exam_del_btn');if(db)db.style.display='inline-flex';
