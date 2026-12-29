@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.28-3</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.30-1</div>
   </div>
 </div>
 
@@ -4012,8 +4012,16 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
     window._fbAuthErr = null;   // 익명 인증 실패 시 원인 보관 → 사용자 안내에 사용
     window._fbAuthReady = new Promise(function(resolve){
       try{
-        firebase.auth().onAuthStateChanged(function(u){ if(u) resolve(u); });
-        firebase.auth().signInAnonymously().catch(function(e){ window._fbAuthErr=e; console.warn('익명 인증 실패:', e); resolve(null); });
+        // 보안 1단계(2026-12-30): 서버 로그인 출입증으로 들어와 있던 기기는 그 출입증을 그대로 쓴다
+        //   (예전처럼 무조건 익명 로그인을 하면 출입증이 익명으로 바뀌어 버림) — 저장된 로그인이 없을 때만 익명
+        var _first=true;
+        firebase.auth().onAuthStateChanged(function(u){
+          var first=_first; _first=false;
+          if(u){ resolve(u); return; }
+          if(first){ firebase.auth().signInAnonymously().catch(function(e){ window._fbAuthErr=e; console.warn('익명 인증 실패:', e); resolve(null); }); return; }
+          // 나중에 인증이 풀렸는데(출입증 만료·삭제 등) 내려놓기(_authDrop) 중이 아니면 1초 뒤 익명으로 복구
+          setTimeout(function(){ try{ if(!window._authDropping && !firebase.auth().currentUser) firebase.auth().signInAnonymously().catch(function(){}); }catch(e){} },1000);
+        });
       }catch(e){ window._fbAuthErr=e; console.warn('auth init err:', e); resolve(null); }
     });
     console.log('✅ Firebase 연결 성공');
@@ -5315,7 +5323,8 @@ function startRealtimeSync(){
   try{ _mhxColStart(); }catch(e){}
   try{ _cpSub(); }catch(e){}
   try{ _carSub(); }catch(e){}
-  FS_DOC.onSnapshot(function(doc){
+  var _fsSnapH=function(doc){
+    window._fsResubN=0;
     if(!doc.exists||!cu) return;
     const d = doc.data();
     let changed = false;
@@ -5401,7 +5410,16 @@ function startRealtimeSync(){
         mcreq:(typeof rMcReq==='function'?rMcReq:null)};
       if(r[window._curPage]) r[window._curPage]();
     }
-  },function(err){ console.warn('FS sync err:',err); });
+  };
+  // 구독이 끊기면(다른 탭 로그아웃 등으로 잠깐 인증이 풀린 경우 — 보안 1단계) 3초 뒤 다시 구독
+  var _fsSnapE=function(err){
+    console.warn('FS sync err:',err);
+    if(window._fsResubT) return;
+    var n=(window._fsResubN=(window._fsResubN||0)+1);
+    var wait=Math.min(60000,3000*Math.pow(2,Math.min(n-1,5)));   // 3초→6→12…최대 60초
+    window._fsResubT=setTimeout(function(){ window._fsResubT=0; try{ if(cu&&FS_DOC) FS_DOC.onSnapshot(_fsSnapH,_fsSnapE); }catch(e){} },wait);
+  };
+  FS_DOC.onSnapshot(_fsSnapH,_fsSnapE);
 }
 function td(){return new Date(Date.now()+9*3600*1000).toISOString().slice(0,10);} // KST 날짜 — UTC였던 옛 구현은 새벽 0~9시에 하루 전 날짜가 기록되던 버그(2026-08-11 리뷰)
 function tds(){const d=new Date();return d.getFullYear()+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+String(d.getDate()).padStart(2,'0');}
@@ -5724,11 +5742,84 @@ function _fetchAuthData(force){
   window._authPreloadP=p;
   return p;
 }
+// 보안 1단계(2026-12-30, 백동현 요청): 서버가 아이디·비밀번호를 확인하고 이름·직급이 적힌 출입증을 준다.
+//   받으면 그 출입증으로 Firebase에 다시 들어간다(익명 → 본인). 못 받으면(서버 오류·옛 서버) 지금처럼 익명으로 계속 —
+//   다음 단계에서 데이터베이스 규칙을 "출입증 있는 사람만"으로 바꾸면 그때부터 필수가 된다.
+//   데이터 불러오기(loadFromFirestore 등)는 window._fbAuthReady를 기다리므로 출입증 교체가 끝난 뒤 시작된다.
+window._authSeq=0;
+function _authUpgrade(id,pw){
+  var seq=++window._authSeq;
+  var prev=window._authChain||window._fbAuthReady;
+  var p=(async function(){
+    try{ if(prev) await prev; }catch(e){}
+    try{
+      if(typeof firebase==='undefined'||!firebase.auth) return null;
+      var ctl=('AbortController' in window)?new AbortController():null;
+      var tm=setTimeout(function(){ try{ ctl&&ctl.abort(); }catch(e){} },10000);
+      var r;
+      try{
+        r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({authlogin:{id:id,pw:pw}}),signal:ctl?ctl.signal:undefined});
+      }finally{ clearTimeout(tm); }
+      var j=null; try{ j=await r.json(); }catch(e){}
+      if(seq!==window._authSeq) return firebase.auth().currentUser;   // 그 사이 로그아웃·다른 로그인 — 버림
+      if(!j||!j.ok||!j.token){ window._authUpErr=(j&&j.error)||('HTTP '+r.status); console.warn('서버 로그인 출입증 없음:', window._authUpErr); return firebase.auth().currentUser; }
+      // '로그인 유지'가 아니면 출입증을 이 탭에만(브라우저·탭을 닫으면 사라짐 — 공용 PC 잔존 방지, 다른 탭과 섞이지 않음)
+      try{ var _keep=!!localStorage.getItem('tops_session_keep'); await firebase.auth().setPersistence(_keep?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION); }catch(e){}
+      await firebase.auth().signInWithCustomToken(j.token);
+      window._authUpErr='';
+      if(seq!==window._authSeq){ await _authDropNow(); }   // 받는 사이 로그아웃됐으면 바로 내려놓음
+      return firebase.auth().currentUser;
+    }catch(e){ window._authUpErr=String((e&&e.message)||e); console.warn('서버 로그인 실패(익명으로 계속):', e); try{ return firebase.auth().currentUser; }catch(_){ return null; } }
+  })();
+  // 1단계 앞부분: 규칙이 아직 익명도 받으므로 데이터 불러오기는 기다리지 않는다(_fbAuthReady 그대로)
+  window._authChain=p;
+  return p;
+}
+async function _authDropNow(){
+  try{
+    if(typeof firebase==='undefined'||!firebase.auth) return null;
+    var u=firebase.auth().currentUser;
+    if(u&&u.isAnonymous) return u;
+    window._authDropping=true;
+    try{
+      if(u) await firebase.auth().signOut();
+      var c=await firebase.auth().signInAnonymously();
+      return c&&c.user;
+    }finally{ window._authDropping=false; }
+  }catch(e){ console.warn('출입증 내려놓기 실패:',e); return null; }
+}
+// 로그아웃·다른 계정 세션이면 출입증을 내려놓고 익명으로 돌아간다(공용 PC에서 앞 사람 출입증이 남지 않게)
+//   진행 중인 출입증 받기가 있으면 끝난 뒤에(순서 보장 — _authSeq로 늦게 온 출입증도 버림)
+function _authDrop(){
+  try{
+    if(typeof firebase==='undefined'||!firebase.auth) return;
+    window._authSeq++;
+    window._authPendCred=null;
+    var prev=window._authChain||window._fbAuthReady;
+    var p=Promise.resolve(prev).catch(function(){}).then(function(){ return _authDropNow(); });
+    window._authChain=p;
+    window._fbAuthReady=p;
+  }catch(e){}
+}
+// 세션 복원 때: 이 기기의 출입증이 지금 로그인한 사람 것인지 확인(다르면 내려놓음)
+function _authCheckMatch(){
+  try{
+    if(typeof firebase==='undefined'||!firebase.auth||!cu) return;
+    var u=firebase.auth().currentUser;
+    if(!u||u.isAnonymous) return;
+    u.getIdTokenResult().then(function(t){
+      var c=(t&&t.claims)||{};
+      if(!c.tops) return;
+      var same=cu.admin ? (c.adm===1&&c.nm===cu.name) : (String(c.cd||'')===String(cu.code||''));
+      if(!same){ console.warn('출입증 주인이 다름 — 내려놓음'); _authDrop(); }
+    }).catch(function(){});
+  }catch(e){}
+}
 // 아이디·비밀번호로 계정을 찾아 로그인(성공 시 true)
 function _tryLogin(id,pw){
   // 관리자 체크 (오버라이드 반영된 유효 계정 목록 기준)
   const adm=_admList().find(a=>a.id===id&&a.pw===pw);
-  if(adm){cu={id,name:adm.name,role:adm.role,admin:true};saveSession();login();return true;}
+  if(adm){cu={id,name:adm.name,role:adm.role,admin:true};var _ao=_admOv(adm.name); if(_ao&&_ao.pw) window._authPendCred={id:id,pw:pw,adm:1,nm:adm.name};   /* 서버 출입증은 직접 정한 비밀번호일 때만(공개된 기본 비밀번호는 서버가 받지 않음) */saveSession();login();return true;}
   // 팀원 체크 — 로컬 캐시(mem) 우선, 없으면 클라우드 사전 로드본(_authMem)에서 조회
   const m=mem.find(x=>x.lid===id&&x.lpw===pw)||(window._authMem||[]).find(x=>x.lid===id&&x.lpw===pw);
   if(m){
@@ -5739,6 +5830,8 @@ function _tryLogin(id,pw){
       return true;   // 자격 증명은 맞음 — "아이디/비번 확인" 오류 문구로 덮이지 않게
     }
     var u={id,name:m.name||'('+m.code+')',admin:false,code:m.code};
+    // 서버 출입증(보안 1단계)은 기기인증(SMS)까지 통과해 login()이 불릴 때 받는다 — 비밀번호만으로 출입증이 나가지 않게
+    window._authPendCred={id:id,pw:pw,adm:0,cd:String(m.code||'')};
     // 기기인증 게이트: 신뢰 기기면 바로 로그인, 처음 보는 기기면 SMS 본인확인 후 login()이 이어진다
     if(_devGate(u,m)){ cu=u; saveSession(); login(); }
     return true;   // 자격 증명 자체는 맞음(오류 문구 방지)
@@ -5846,6 +5939,11 @@ function saveSession(){
 }
 function login(){
   try{ window.cu = cu; }catch(e){}   // let 선언이라 window 에 안 붙음 → 명시 연결
+  // 서버 출입증(보안 1단계) — 방금 아이디·비밀번호로 들어온 그 사람일 때만
+  try{
+    var _pc=window._authPendCred; window._authPendCred=null;
+    if(_pc&&cu&&(_pc.adm ? (cu.admin&&cu.name===_pc.nm) : (!cu.admin&&String(cu.code||'')===_pc.cd))) _authUpgrade(_pc.id,_pc.pw);
+  }catch(e){}
   g('ls').style.display='none';
   g('app').style.display='block';
   g('sbu').textContent=cu.name;
@@ -5885,6 +5983,7 @@ function login(){
   });
 }
 function logout(){
+  try{ _authDrop(); }catch(e){}   // 서버 출입증 내려놓기(보안 1단계 — 공용 PC에 앞 사람 출입증이 남지 않게)
   try{ var _wp=document.getElementById('wcr_pop'); if(_wp) _wp.remove(); window._wcrSt=null; }catch(e){}
   window._claimResumeDone=false;
   try{ _ibClear(); }catch(e){}   // 일상배상 경위서 입력(고객 개인정보) 비움
@@ -6141,7 +6240,7 @@ function _devConfirm(){
 (function(){
   var sb=g('devv_send'); if(sb) sb.addEventListener('click', _devSend);
   var ob=g('devv_ok'); if(ob) ob.addEventListener('click', _devConfirm);
-  var bk=g('devv_back'); if(bk) bk.addEventListener('click', function(){ _devCleanup(); });
+  var bk=g('devv_back'); if(bk) bk.addEventListener('click', function(){ window._authPendCred=null; _devCleanup(); });
   var ci=g('devv_code'); if(ci) ci.addEventListener('keydown', function(e){ if(e.key==='Enter') _devConfirm(); });
 })();
 
@@ -6407,6 +6506,8 @@ function setAdmin(){
         // 이름 보정(_cuFixName)은 여기서 하지 않는다 — 이 시점의 mem은 낡은 로컬 캐시라
         //   재사용된 코드에 엉뚱한 실명을 붙일 수 있음. 클라우드 로드(최신 mem) 후에 보정된다.
         // F5 복원은 스크립트/DOM 초기화가 끝난 뒤 실행해야 렌더 함수들이 정상 동작(수동 로그인과 동일 타이밍)
+        // 이 기기에 남은 서버 출입증이 다른 사람 것이면 내려놓음(보안 1단계) — 첫 인증 상태가 정해진 뒤 확인
+        try{ if(window._fbAuthReady) window._fbAuthReady.then(function(){ _authCheckMatch(); }); }catch(e){}
         if(document.readyState==='complete'){ login(); }
         else { window.addEventListener('load', function(){ login(); }, { once:true }); }
         return;

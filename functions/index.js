@@ -1978,13 +1978,13 @@ async function _rsvSmsHandle(body, res) {
 //   아이디·비밀번호를 서버가 확인하고, 맞으면 이름·직급이 적힌 Firebase 출입증(custom token)을 준다.
 //   지금(1단계 앞부분)은 규칙이 아직 익명 출입증도 받아 주므로 실패해도 예전처럼 동작 — 다음 단계에서
 //   firestore/storage 규칙을 "출입증(tops 표식) 있는 사람만"으로 바꾼다.
-//   계정 원본 = tops/auth(mem 축약본·admov 오버라이드) + 관리자 기본값(AUTH_ADMINS — index.html ADMINS와 같아야 함)
+//   계정 원본 = tops/auth(mem 축약본·admov 오버라이드). 관리자는 admov에 저장된 비밀번호가 있어야 함(AUTH_ADMINS는 이름·기본 아이디·직급만)
 //   실패 제한: 같은 아이디 10분에 10회(kakao_private/authfail). 성공 기록: kakao_private/authlog(누가 새 방식으로 들어왔는지)
 // ═══════════════════════════════════════════════════════════════
 const AUTH_ADMINS = [
-  { id: "2331535", pw: "3399", name: "백동현", role: "SBM" },
-  { id: "2331538", pw: "3399", name: "박지순", role: "BM" },
-  { id: "2331536", pw: "3399", name: "이영현", role: "총무" }
+  { id: "2331535", name: "백동현", role: "SBM" },
+  { id: "2331538", name: "박지순", role: "BM" },
+  { id: "2331536", name: "이영현", role: "총무" }
 ];
 const AUTH_ALIAS = { "이영현": "이영현 총무" };
 const AUTH_FAIL = () => admin.firestore().collection("kakao_private").doc("authfail");
@@ -1992,30 +1992,50 @@ const AUTH_LOG = () => admin.firestore().collection("kakao_private").doc("authlo
 // 출입증 서명은 함수 실행 계정이 한다 — 그 계정에 "서비스 계정 토큰 생성자" 권한이 없으면 실패(오류 문구로 안내)
 async function _authMint(uid, claims) { return await admin.auth().createCustomToken(uid, claims); }
 function _authHash(s) { return require("crypto").createHash("sha256").update(String(s)).digest("hex").slice(0, 16); }
-async function _authLoginHandle(body, res) {
+async function _authLoginHandle(body, res, req) {
   const a = body.authlogin || {};
   // 서명 권한 점검(출입증은 돌려주지 않음 — 표식 없는 시험용 uid)
   if (a.selftest) {
     try { await _authMint("selftest", { t: 1 }); res.json({ ok: true, mint: "ok" }); }
-    catch (e) { res.json({ ok: false, mint: String((e && e.message) || e).slice(0, 400) }); }
+    catch (e) { res.json({ ok: false, mint: /signBlob/.test(String((e && e.message) || e)) ? "no-signblob" : "fail" }); }
     return;
   }
   const id = String(a.id || "").trim().slice(0, 60), pw = String(a.pw || "").trim().slice(0, 120);
   if (!id || !pw) { res.status(400).json({ ok: false, error: "아이디와 비밀번호를 입력하세요." }); return; }
-  const fk = _authHash(id);
+  // 실패 제한 — 아이디별 10분 10회 + 접속 주소(IP)별 10분 30회, 트랜잭션으로 세고(동시 요청에도 정확) 지난 기록은 정리
+  const fk = "i" + _authHash(id);
+  const H = (req && req.headers) || {};
+  const ipRaw = String(H["fastly-client-ip"] || (req && req.ip) || String(H["x-forwarded-for"] || "").split(",").pop() || "").trim();
+  const ik = "p" + _authHash(ipRaw || "none");
+  const WIN = 10 * 60e3;
+  let blocked = false;
   try {
-    const fs = await AUTH_FAIL().get();
-    const f = fs.exists ? ((fs.data() || {})[fk] || null) : null;
-    if (f && f.n >= 10 && Date.now() - f.t < 10 * 60e3) { res.status(429).json({ ok: false, error: "로그인 시도가 너무 많습니다. 10분 뒤 다시 시도하세요." }); return; }
-  } catch (e) {}
+    await admin.firestore().runTransaction(async (tx) => {
+      const ref = AUTH_FAIL();
+      const fs = await tx.get(ref);
+      const all = fs.exists ? (fs.data() || {}) : {};
+      const now = Date.now();
+      const cur = (k) => { const f = all[k]; return (f && now - (f.t || 0) < WIN) ? (f.n || 0) : 0; };
+      if (cur(fk) >= 10 || cur(ik) >= 30 || cur("g") >= 300) { blocked = true; return; }   // g = 전체 실패 상한(IP를 바꿔 가며 보내도)
+      // 지난 기록 정리(문서가 커지지 않게) + 이번 시도 미리 셈 — 성공하면 아이디 기록만 지움
+      const upd = {};
+      Object.keys(all).forEach((k) => { if (!all[k] || now - (all[k].t || 0) >= WIN) upd[k] = admin.firestore.FieldValue.delete(); });
+      upd[fk] = { n: cur(fk) + 1, t: (cur(fk) ? all[fk].t : now) };
+      upd[ik] = { n: cur(ik) + 1, t: (cur(ik) ? all[ik].t : now) };
+      upd.g = { n: cur("g") + 1, t: (cur("g") ? all.g.t : now) };
+      if (fs.exists) tx.update(ref, upd); else tx.set(ref, { [fk]: upd[fk], [ik]: upd[ik], g: upd.g });
+    });
+  } catch (e) { console.warn("로그인 시도 기록 실패:", String((e && e.message) || e)); res.status(503).json({ ok: false, error: "잠시 후 다시 시도하세요." }); return; }
+  if (blocked) { res.status(429).json({ ok: false, error: "로그인 시도가 너무 많습니다. 10분 뒤 다시 시도하세요." }); return; }
   const snap = await admin.firestore().collection("tops").doc("auth").get();
   const d = snap.exists ? (snap.data() || {}) : {};
   const admov = (d.admov && typeof d.admov === "object") ? d.admov : {};
   let who = null;
   for (const def of AUTH_ADMINS) {
     const ov = admov[def.name] || admov[AUTH_ALIAS[def.name]] || {};
-    const eid = String(ov.id || def.id), epw = String(ov.pw || def.pw);
-    if (eid === id && epw === pw) { who = { uid: "adm_" + _authHash(def.name), nm: def.name, adm: 1, role: def.role, cd: "" }; break; }
+    // 관리자는 [개인정보수정]에서 정한 비밀번호(admov pw)로만 — 화면 코드에 적힌 기본 비밀번호는 공개돼 있어 받지 않음
+    const eid = String(ov.id || def.id), epw = String(ov.pw || "");
+    if (epw && eid === id && epw === pw) { who = { uid: "adm_" + _authHash(def.name), nm: def.name, adm: 1, role: def.role, cd: "" }; break; }
   }
   if (!who) {
     const m = (Array.isArray(d.mem) ? d.mem : []).find((x) => x && String(x.lid || "") === id && String(x.lpw || "") === pw);
@@ -2027,15 +2047,15 @@ async function _authLoginHandle(body, res) {
     }
   }
   if (!who) {
-    try { await AUTH_FAIL().set({ [fk]: { n: admin.firestore.FieldValue.increment(1), t: Date.now() } }, { merge: true }); } catch (e) {}
     res.status(401).json({ ok: false, error: "아이디 또는 비밀번호를 확인하세요." }); return;
   }
-  try { await AUTH_FAIL().update({ [fk]: admin.firestore.FieldValue.delete() }); } catch (e) {}
+  // 성공은 실패로 세지 않음 — 아이디 기록은 지우고 IP 기록은 하나 되돌림(사무실 공용 IP에서 여럿이 들어와도 막히지 않게)
+  try { await AUTH_FAIL().update({ [fk]: admin.firestore.FieldValue.delete(), [ik + ".n"]: admin.firestore.FieldValue.increment(-1), "g.n": admin.firestore.FieldValue.increment(-1) }); } catch (e) {}
   let token;
   try { token = await _authMint(who.uid, { tops: 1, nm: who.nm, adm: who.adm, role: who.role, cd: who.cd }); }
   catch (e) {
     console.error("출입증 만들기 실패:", String((e && (e.stack || e.message)) || e));
-    res.status(500).json({ ok: false, error: "서버 출입증 발급 실패", detail: String((e && e.message) || e).slice(0, 300) }); return;
+    res.status(500).json({ ok: false, error: "서버 출입증 발급 실패" }); return;
   }
   try { await AUTH_LOG().set({ [who.uid]: { nm: who.nm, adm: who.adm, t: Date.now() } }, { merge: true }); } catch (e) {}
   res.json({ ok: true, token, nm: who.nm, adm: who.adm, role: who.role, cd: who.cd });
@@ -2056,7 +2076,7 @@ exports.api = onRequest(
     if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { body = {}; } }
 
     // 카카오톡 일일보고서 자동 발송 관련 액션 (body.kakao = 'savekey'|'savecfg'|'authurl'|'link'|'unlink'|'approve'|'status'|'sendnow')
-    if (body.authlogin) { await _authLoginHandle(body, res); return; }   // 서버 로그인(보안 1단계)
+    if (body.authlogin) { await _authLoginHandle(body, res, req); return; }   // 서버 로그인(보안 1단계)
     if (body.kakao) { await _kkHandle(body, res); return; }
 
     // 병력정리 PDF 드라이브 저장 (HTML → PDF 변환 후 업로드)

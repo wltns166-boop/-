@@ -149,7 +149,7 @@
   · "인트라넷 아침 새 세션" `trig_01TxxtRix6m5xFW8dWBWLt9e` 매일 07:50(KST, 8시 전 준비) — **매번 새 세션 생성**: 제목 'YYYY-MM-DD - 인트라넷'으로 바꾸고 저장소 붙여 작업 브랜치 최신 체크아웃·가드 점검·인계 요약 후 요청 대기(수정·푸시 안 함, 커넥터 없음, 휴대폰 알림). 2026-11-13 박지순 요청.
 - **네이버예약 → 구글 캘린더**: 네이버 "네이버 예약" 구독 캘린더는 iCal 내보내기 불가, 네이버 메일에도 외부 자동 전달 없음 → 사용자가 예약 화면 캡처를 보내면 넣는 방식.
 - **박지순 답 대기(건드리지 말 것)**: 수술분류 검색 1~5종 기준표(지금 약관 88항 + 엑셀 세부 수술명 병행 — 종이 다른 수술이 있음), 부재디비 나이, PWA, 총무 알림, ctName_5, 월간목표 카톡, 
-- **진행 중(동시 작업 방지 — 1.4)**: 없음
+- **진행 중(동시 작업 방지 — 1.4)**: [백동현] 보안 1단계 서버 로그인 출입증(2026-12-30 시작 — 3.55). 로그인·firestore.rules·storage.rules·functions 인증 부분을 고칠 땐 3.55를 먼저 읽을 것.
 - **업무 순서 데이터**: `cbproc/` 17개 — pr_mobile_after(모바일 계약 후) + 2026-11-04 박지순 승인으로 REST 입력한 16개(pr_paper_after 서면계약·pr_new_cust·pr_policy 증권·pr_rsv_made 상담약속·pr_consult_done·pr_claim_req·pr_claim_late·pr_db_got·pr_week_end·pr_month_start·pr_recruit·pr_trip·pr_exam·pr_supplies·pr_new_hire·pr_team_meeting). 박지순이 [⚙ 업무 순서]에서 세부 수정 예정(실적 입력 시점·부재디비 처리 확인 필요). `CB_PROC_RE`에 나왔·받았·생겼·잡았·뭐부터(v2026.11.04-12).
 - **다음 할 일**: 없음(사용자 요청 대기). 신입증권분석: 일반 상품의 설정 특약 중 주계약으로 보일 것은 박지순이 [설정] › 레벨 탭 [구분]을 '주계약'으로 골라 저장해야 함(옛 저장 목록엔 구분 없음 → 전부 특약으로 표시). 매니저 번호 채팅 수정(1번)은 박지순·백동현 중 누가 할지 정해지면. 백동현 지점장 GitHub 아이디 `skyoo0428-afk`(2026-11-04 사용자가 보낸 화면) — 협업 시작 확인(2026-11-04): 공동작업자(쓰기)·백동현 세션에서 v2026.11.04-3·-4 작업 브랜치 푸시·배포 성공. 첫 아침 점검(11/05 08:43) 결과에 문제가 있으면 그것부터.
 <!-- HANDOFF:END -->
@@ -419,6 +419,15 @@
 - **휴대폰 앱 화면 (2026-11-20 — v2026.11.20-6, 백동현 요청 "폰에서 앱처럼, 쓸데없이 확대·축소 없이, 한 화면에 다 보이게 — 옆으로 밀어 보는 것 없게")**: `_vpFix`가 터치 기기 중 **짧은 변 600px 미만(휴대폰)**은 `width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no`(로그인 화면 포함 — head에서 `_vpFix(0)` 즉시 호출) + `html.m-phone`, 로그인 뒤엔 `html.m-app`. 한 번 휴대폰이면 `window._vpPhone`으로 유지. **태블릿은 위 1280 고정 그대로.** 그래서 휴대폰은 ≤760px 모바일 CSS(사이드바 서랍)가 다시 적용된다.
   m-app CSS(`/* ===== 휴대폰 앱 화면` 블록): 입력칸 16px(iOS 포커스 확대 방지), 가로 스크롤 금지(overflow-x clip, `.card`·인라인 overflow-x:auto 해제, max-width:100%), 아래 탭바 `#mtab`(MTAB_ITEMS — 홈·실적(pc)·고객(cust_apply)·청구(claim_apply)·전체=toggleSidebar), 홈 바로가기 `#home_quick`(MQK_ITEMS 중 보이는 메뉴 8개 — `_mOk`=`_navSrchMenuOk`, 누르면 사이드바 메뉴 `.click()`), 홈 순서 내 실적 → 바로가기 → 명예의 전당(세로) → 공지, 상단바는 제목·🔑·개인정보(아이콘)·로그아웃.
   **표 → 카드** `_mktLabel`(MutationObserver, m-app일 때만): 머리글(thead 또는 첫 줄이 전부 th — 옮기지 않고 `.mkh`로 숨김)이 있는 `#mn`·열린 모달 표에 `.mkt` + 칸마다 `data-ml`=머리글 → 줄마다 카드, 칸 이름 왼쪽·값 오른쪽. 제외 `MKT_SKIP`(인쇄용 종이 미리보기·달력 등, `[data-mkeep]`로 개별 제외). ⚠️ 새 화면의 표가 카드로 이상하게 보이면 그 표에 `data-mkeep`. 탭바·바로가기는 `_navApply` 끝 `_mtabDraw`, 현재 탭은 showPage·서랍 열고 닫을 때 `_mtabSync`. 끄기: 기기 localStorage `tops_vpfix='0'`(1280 축소도 함께 꺼짐).
+
+### 3.55 보안 1단계 — 서버 로그인 출입증 (2026-12-30 — v2026.12.30-1, 백동현 요청, 진행 중)
+
+- 목표: 지금은 사이트에 들어오기만 해도 익명 출입증이 생겨 **로그인 없이 데이터 전체를 읽을 수 있음**(firestore.rules = `request.auth != null`). 서버가 아이디·비밀번호를 확인해 이름·직급이 적힌 출입증(custom token)을 주고, 규칙을 "출입증 있는 사람만"으로 바꾼다.
+- **1a(이번)**: functions `_authLoginHandle`(`/api/auth` body `authlogin:{id,pw}`) — tops/auth(mem 축약본·admov)로 확인. **관리자는 admov에 저장된 비밀번호([개인정보수정]에서 직접 정한 것)가 있을 때만** — index.html ADMINS의 기본 비밀번호는 공개 소스라 서버가 받지 않음(`AUTH_ADMINS`는 이름·기본 아이디·직급만, 서버 코드에 비밀번호를 적지 말 것). 사용정지·코드 없음 거부, 실패 제한(트랜잭션 — 아이디 10분 10회·IP 30회·전체 300회, `kakao_private/authfail`, 기록 실패면 503), 성공 기록 `kakao_private/authlog`(→ `/api/kakao` status `authNew`로 누가 새 방식으로 들어왔는지 확인). 출입증 claims {tops:1,nm,adm,role,cd}, uid `adm_<해시>`/`mem_<코드>`.
+  화면: `_tryLogin`이 자격 증명이 맞으면 `window._authPendCred`에 두고 **login() 때만** `_authUpgrade`(회원은 기기인증 SMS 통과 뒤 — 비밀번호만으로 출입증이 나가지 않게, [뒤로]는 비움, 관리자는 admov pw가 있을 때만) → `/api/auth` → `setPersistence`('로그인 유지'면 LOCAL, 아니면 탭 SESSION) → `signInWithCustomToken`. 실패해도 익명으로 계속(1a는 규칙이 익명도 받음 — 데이터 로드는 기다리지 않음, `_fbAuthReady` 그대로).
+  순서 보장 `_authSeq`/`_authChain`(늦게 온 출입증은 버리고, 로그아웃 뒤 도착하면 바로 내려놓음), 로그아웃 `_authDrop`(signOut → 익명), 세션 복원 때 `_authCheckMatch`(출입증 주인이 cu와 다르면 내려놓음), 부팅은 저장된 사용자가 없을 때만 익명 로그인(그 뒤 null이면 1초 뒤 익명 복구 — `_authDropping` 중 제외), FS_DOC 구독은 오류 시 다시 구독(3초→최대 60초).
+- ⚠️ **막힘**: 함수 실행 계정에 서명 권한이 없어 출입증 발급이 실패 중(`signBlob denied` — `{"authlogin":{"selftest":1}}`로 확인, 'no-signblob'). GCP 콘솔 IAM에서 함수 실행 계정(기본 컴퓨트 계정)에 **서비스 계정 토큰 생성자** 역할을 줘야 함. 서비스 계정 키를 함수 환경변수로 넣는 대안은 권한 분류기에 막혔음(쓰지 말 것).
+- **1b(다음)**: 지점원 전원이 새 방식으로 한 번씩 들어온 것(authNew)을 확인한 뒤 → 데이터 로드가 출입증을 기다리게(`_fbAuthReady`) + firestore.rules·storage.rules를 `request.auth.token.tops == true`로, tops/auth는 클라이언트 읽기 금지(기기인증 연락처·사용정지 확인은 서버 응답으로 대체 필요), 서버 캡처(?rr=1 — puppeteer)·카톡 연동 페이지·`/api` 액션들이 익명 토큰을 받던 곳 점검, index.html ADMINS의 기본 비밀번호 삭제. 1b 전에 관리자 3인 모두 [개인정보수정]에서 직접 정한 비밀번호가 있는지 확인할 것.
 
 ### 3.6 기기인증 (2026-07-29, 신규 기기 SMS 본인확인)
 
