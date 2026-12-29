@@ -481,6 +481,7 @@
   표식 `lastTripAmDate`(실패 시 되돌려 5분 뒤 재시도), 오늘 출장이 없으면 보내지 않음, **일일보고 enabled와 독립**(restKey만 — 밤 11시 신청 리스트와 같은 계열). 9시 이후에 신청된 당일 출장은 그날 아침 보고엔 없음(밤 11시 리스트에 나옴).
 - **하부 계보 보고 (2026-11-30 — v2026.11.30-1, 백동현 요청)**: 받는 사람마다 자기 하부 계보(본인 포함, `_kkTeamOf` = mem.belong + admov.belong 재귀 — 화면 `_wkmtTeam`과 같은 기준)만 — 일일보고 이미지(`?rr=1&dr=1` 페이지에서 `window._drTeamName` 바꿔 drBuild 재렌더, 요약은 `window._drTeamSum`), 출장보고 3종(`_kkTripsFor`). `TRIP_SEE_ALL`(백동현)은 전체. 명단은 `KK_TEAM_RCPT` 7명을 1회 옮겨 적음(`teamRptMig`), `reportto` 액션은 reportTo·tripReportTo를 함께 저장. 수용: 하부 계보 보고서에도 관리자가 쓴 '추가 항목' 자유 글과 DB 업체 이름은 그대로 나옴, 일부만 실패해도 재시도 없음(옛 동작).
 - **연동 유지 (2026-12-08 실사고 — 하부 계보 보고가 우재균·윤성민·방정식·임예린·구지원에게 안 감)**: 7/30 연동 뒤 받은 메시지가 없어 카카오 리프레시 토큰(2개월)이 만료 → `expired_or_invalid_refresh_token`, needsRelink. 본인이 [카톡 알림 연동]을 다시 해야 함(재연동해도 승인 유지). 재발 방지: kakaoDaily가 매일 04:00 이후 1회 `_kkKeepAlive` — 승인된 계정 중 7일 넘게 갱신 안 한 것을 리프레시(만료 1개월 안쪽이면 새 토큰 발급), `users[].kaTs`, 표식 `lastKeepDate`.
+- **자동 발송 실패 기록 (2026-12-29, 백동현 제보 — 12/25 뒤로 실적보고·출장보고 카톡이 안 옴)**: kakaoDaily의 일일보고·출장보고 4곳이 실패하면 `cfg.lastErr`={t,where(daily|trip23|trip09|tripWk),msg(오류 stack 또는 결과)}를 남기고 `/api/kakao` status가 lastErr·lastTripSentDate 등을 돌려줌(익명 토큰으로 조회 가능). 같은 날 진단: 수동 sendnow(백동현 1명)·kktest는 정상 → 스케줄러 경로만 실패.
 - 일일보고 설정 모달의 연동 계정 목록·연동 버튼은 제거(2026-07-30) — 계정 관리는 [카톡 알림 연동]으로 일원화.
 
 ### 3.85 출장 신청 카톡 (2026-08-11)

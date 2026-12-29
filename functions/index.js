@@ -799,6 +799,8 @@ async function _kkHandle(body, res) {
         keyHint: cfg.restKey ? (String(cfg.restKey).slice(0, 4) + "····" + String(cfg.restKey).slice(-4)) : "",
         enabled: !!cfg.enabled, sendTime: cfg.sendTime || "18:00", skipWeekend: !!cfg.skipWeekend,
         lastSentDate: cfg.lastSentDate || "",
+        lastErr: (cfg.lastErr && typeof cfg.lastErr === "object") ? cfg.lastErr : null,   // 자동 발송 실패 기록(2026-12-29 진단용)
+        lastTripSentDate: cfg.lastTripSentDate || "", lastTripAmDate: cfg.lastTripAmDate || "", lastTripWkDate: cfg.lastTripWkDate || "",
         reportTo: Array.isArray(cfg.reportTo) ? cfg.reportTo : KK_REPORT_ADMINS,
         users: Object.keys(users).map((id) => ({ id, nick: users[id].nick || "", member: users[id].member || "", linkedAt: users[id].linkedAt || "", needsRelink: !!users[id].needsRelink, approved: !!users[id].approved,
           noMsg: !!(users[id].noMsg || (users[id].scope && !/\btalk_message\b/.test(String(users[id].scope)))) })),
@@ -1485,6 +1487,13 @@ async function _sichaekScan() {
   return out;
 }
 
+// 자동 발송 실패 이유를 cfg.lastErr에 남김(2026-12-29 — 12/26부터 자동 발송이 조용히 실패하던 원인 추적용, status로 확인)
+async function _kkErrRec(where, x) {
+  try {
+    const msg = String((x && (x.stack || x.message)) || (typeof x === "string" ? x : JSON.stringify(x))).slice(0, 900);
+    await KK_CFG().set({ lastErr: { t: _kkToday() + " " + _kkHm(), where, msg } }, { merge: true });
+  } catch (e) {}
+}
 exports.kakaoDaily = onSchedule(
   { schedule: "*/5 * * * *", timeZone: "Asia/Seoul", region: "us-central1", memory: "2GiB", timeoutSeconds: 300 },
   async () => {
@@ -1536,8 +1545,9 @@ exports.kakaoDaily = onSchedule(
       await KK_CFG().set({ lastTripSentDate: today }, { merge: true });
       let tr;
       try { tr = await _kkTripSend(); }
-      catch (e) { tr = { ok: false, error: String((e && e.message) || e) }; }
+      catch (e) { tr = { ok: false, error: String((e && (e.stack || e.message)) || e) }; }
       if (!tr.ok) {
+        await _kkErrRec("trip23", tr.results || tr.error);
         console.warn("출장 리스트 발송 실패 — 다음 턴 재시도:", JSON.stringify(tr.results || tr.error));
         await KK_CFG().set({ lastTripSentDate: "" }, { merge: true });
       } else {
@@ -1549,8 +1559,9 @@ exports.kakaoDaily = onSchedule(
       await KK_CFG().set({ lastTripAmDate: today }, { merge: true });   // 중복 방지 먼저 기록, 실패 시 되돌려 다음 턴 재시도
       let am;
       try { am = await _kkTripTodaySend(); }
-      catch (e) { am = { ok: false, error: String((e && e.message) || e) }; }
+      catch (e) { am = { ok: false, error: String((e && (e.stack || e.message)) || e) }; }
       if (!am.ok) {
+        await _kkErrRec("trip09", am.results || am.error);
         console.warn("아침 출장 인원 보고 실패 — 다음 턴 재시도:", JSON.stringify(am.results || am.error));
         await KK_CFG().set({ lastTripAmDate: "" }, { merge: true });
       } else {
@@ -1599,8 +1610,9 @@ exports.kakaoDaily = onSchedule(
         await KK_CFG().set({ lastTripWkDate: today }, { merge: true });
         let w;
         try { w = await _kkTripNextSend(); }
-        catch (e) { w = { ok: false, error: String((e && e.message) || e) }; }
+        catch (e) { w = { ok: false, error: String((e && (e.stack || e.message)) || e) }; }
         if (!w.ok) {
+          await _kkErrRec("tripWk", w.results || w.error);
           console.warn("주말 출장보고 발송 실패 — 다음 턴 재시도:", JSON.stringify(w.results || w.error));
           await KK_CFG().set({ lastTripWkDate: "" }, { merge: true });
         } else {
@@ -1613,8 +1625,9 @@ exports.kakaoDaily = onSchedule(
     await KK_CFG().set({ lastSentDate: today }, { merge: true });
     let r;
     try { r = await _kkSendAll("auto"); }
-    catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    catch (e) { r = { ok: false, error: String((e && (e.stack || e.message)) || e) }; }
     if (!r.ok) {
+      await _kkErrRec("daily", r.results || r.error);
       console.warn("kakaoDaily 전원 발송 실패 — 다음 턴에 재시도:", JSON.stringify(r.results || r.error));
       await KK_CFG().set({ lastSentDate: "" }, { merge: true });
     } else {
