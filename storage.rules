@@ -6,52 +6,59 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
 
+    // 비상 잠금(2026-12-30, 백동현 전용): Firestore tops/lockdown.on == true 이면 모든 파일 접근 거부.
+    //   firestore.get 으로 같은 잠금 플래그를 본다(평소 off면 영향 없음).
+    function _locked() {
+      return firebase.firestore.exists(/databases/(default)/documents/tops/lockdown)
+        && firebase.firestore.get(/databases/(default)/documents/tops/lockdown).data.on == true;
+    }
+
     // 빈 청구서 양식(민감정보 아님) — 인증된 사용자만 읽기/쓰기
     match /claim_templates/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && !_locked();
     }
 
     // 보장분석 양식 — 인증된 사용자만 읽기/쓰기
     match /wa_templates/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && !_locked();
     }
 
     // 청구서류(주민번호·신분증·통장 등 민감 개인정보) — 인증된 사용자만 읽기/쓰기
     match /claim_packages/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && !_locked();
     }
 
     // 공지사항 첨부파일(PDF·이미지 등) — 인증된 사용자만 읽기/쓰기
     match /notice_files/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && !_locked();
     }
 
     // 병력정리 서류 발급방법 안내 사진(민감정보 아님) — 인증된 사용자만 읽기/쓰기
     match /hira_guide/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && !_locked();
     }
 
     // 일일보고서 파일(PDF·이미지 — 카카오톡 발송용 공유 링크) — 인증된 사용자만 읽기/쓰기
     match /daily_reports/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && !_locked();
     }
 
     // DB 배정 녹취파일(음성) — 인증된 사용자만 읽기/쓰기
     match /db_recordings/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && !_locked();
     }
 
     // 홈 배경 시즌 사진(민감정보 아님) — 인증된 사용자만 읽기/쓰기
     match /home_bg/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && !_locked();
     }
 
     // 내용 페이지 게시판 첨부(상담자료·양식·교육자료 등 이미지/PDF/엑셀/PPT/동영상)
     // — 인증된 사용자만. 업로드는 200MB 이하(서버 측 상한 — 클라이언트 검증 우회 대비), 삭제는 크기 무관
     match /board_files/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null && request.resource.size < 200 * 1024 * 1024;
-      allow delete: if request.auth != null;
+      allow read: if request.auth != null && !_locked();
+      allow create, update: if request.auth != null && !_locked() && request.resource.size < 200 * 1024 * 1024;
+      allow delete: if request.auth != null && !_locked();
     }
 
     // 그 외 모든 경로는 기본 차단

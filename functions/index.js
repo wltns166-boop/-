@@ -811,11 +811,13 @@ async function _kkHandle(body, res) {
     if (action === "status") {
       const [cfgSnap, tokSnap, bkSnap, alSnap] = await Promise.all([KK_CFG().get(), KK_TOK().get(), BK_DOC().get().catch(() => null), AUTH_LOG().get().catch(() => null)]);
       const al = (alSnap && alSnap.exists) ? (alSnap.data() || {}) : {};
+      let lock = null; try { const ls = await LOCK_DOC().get(); lock = ls.exists ? (ls.data() || {}) : { on: false }; } catch (e) {}
       const cfg = cfgSnap.exists ? (cfgSnap.data() || {}) : {};
       const users = (tokSnap.exists && (tokSnap.data() || {}).users) || {};
       const bk = (bkSnap && bkSnap.exists) ? (bkSnap.data() || {}) : {};
       res.json({
         authNew: Object.keys(al).map((k) => ({ nm: al[k].nm || "", t: al[k].t || 0 })),   // 서버 로그인으로 들어온 사람(보안 1단계 전환 확인용)
+        lockdown: lock ? { on: !!lock.on, by: lock.by || "", t: lock.t || 0 } : null,
         backup: { last: bk.last || "", ok: !!bk.ok, docs: bk.docs || 0, bytes: bk.bytes || 0, cols: bk.cols || 0, err: bk.err || "", files: bk.files || null },   // 매일 자동 백업 결과(2026-12-29)
         ok: true,
         keySet: !!cfg.restKey,
@@ -1992,6 +1994,39 @@ const AUTH_LOG = () => admin.firestore().collection("kakao_private").doc("authlo
 // 출입증 서명은 함수 실행 계정이 한다 — 그 계정에 "서비스 계정 토큰 생성자" 권한이 없으면 실패(오류 문구로 안내)
 async function _authMint(uid, claims) { return await admin.auth().createCustomToken(uid, claims); }
 function _authHash(s) { return require("crypto").createHash("sha256").update(String(s)).digest("hex").slice(0, 16); }
+// ═══════════════════════════════════════════════════════════════
+// 비상 잠금 (2026-12-30 — 보안, 백동현 전용)
+//   대량 유출·이상 접속 때 백동현이 아이디·비밀번호로 눌러 전원 접근을 즉시 끊는다(되돌릴 수 있음).
+//   서버가 tops/lockdown.on 을 바꾸고, firestore.rules·storage.rules 가 on이면 데이터·파일 접근을 전면 거부한다.
+//   끄기도 같은 비밀번호로. 흔적을 지우는 게 아니라 "문을 잠그는" 것 — 데이터·백업은 그대로.
+//   누가 트리거할 수 있나: LOCK_ADMINS(백동현)만. 관리자 비밀번호는 admov(직접 정한 것)에 있어야 함.
+// ═══════════════════════════════════════════════════════════════
+const LOCK_ADMINS = ["백동현"];
+const LOCK_DOC = () => admin.firestore().collection("tops").doc("lockdown");
+async function _lockHandle(body, res, req) {
+  const a = body.lockdown || {};
+  const id = String(a.id || "").trim().slice(0, 60), pw = String(a.pw || "").trim().slice(0, 120);
+  const want = a.on ? true : false;
+  // 상태만 묻기(비밀번호 없이) — 화면이 잠금 여부를 아는 용도
+  if (a.query) { try { const d = await LOCK_DOC().get(); const o = d.exists ? (d.data() || {}) : {}; res.json({ ok: true, on: !!o.on, by: o.by || "", t: o.t || 0 }); } catch (e) { res.json({ ok: false }); } return; }
+  if (!id || !pw) { res.status(400).json({ ok: false, error: "아이디와 비밀번호를 입력하세요." }); return; }
+  const snap = await admin.firestore().collection("tops").doc("auth").get();
+  const d = snap.exists ? (snap.data() || {}) : {};
+  const admov = (d.admov && typeof d.admov === "object") ? d.admov : {};
+  let who = null;
+  for (const name of LOCK_ADMINS) {
+    const def = AUTH_ADMINS.find((x) => x.name === name) || { name };
+    const ov = admov[name] || admov[AUTH_ALIAS[name]] || {};
+    const eid = String(ov.id || def.id || ""), epw = String(ov.pw || "");
+    if (epw && eid === id && epw === pw) { who = name; break; }
+  }
+  if (!who) { res.status(401).json({ ok: false, error: "비상 잠금 권한이 없거나 비밀번호가 틀립니다." }); return; }
+  try {
+    await LOCK_DOC().set({ on: want, by: who, t: Date.now() }, { merge: true });
+    res.json({ ok: true, on: want });
+  } catch (e) { res.status(500).json({ ok: false, error: "잠금 상태 저장 실패" }); }
+}
+
 async function _authLoginHandle(body, res, req) {
   const a = body.authlogin || {};
   // 서명 권한 점검(출입증은 돌려주지 않음 — 표식 없는 시험용 uid)
@@ -2077,6 +2112,7 @@ exports.api = onRequest(
 
     // 카카오톡 일일보고서 자동 발송 관련 액션 (body.kakao = 'savekey'|'savecfg'|'authurl'|'link'|'unlink'|'approve'|'status'|'sendnow')
     if (body.authlogin) { await _authLoginHandle(body, res, req); return; }   // 서버 로그인(보안 1단계)
+    if (body.lockdown) { await _lockHandle(body, res, req); return; }   // 비상 잠금(백동현 전용)
     if (body.kakao) { await _kkHandle(body, res); return; }
 
     // 병력정리 PDF 드라이브 저장 (HTML → PDF 변환 후 업로드)

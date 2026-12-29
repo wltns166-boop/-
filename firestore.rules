@@ -1,14 +1,35 @@
 rules_version = '2';
 
 // TEAM TOPS — Firestore 보안 규칙
-// 앱이 익명 인증으로 로그인하므로, 인증된 세션만 데이터 읽기/쓰기 허용.
+// 앱이 익명 인증(보안 1단계부터는 서버 출입증)으로 로그인하므로, 인증된 세션만 데이터 읽기/쓰기 허용.
 // (청구 메타데이터에 주민번호 등 민감정보가 포함되므로 인증 없는 접근을 차단)
 // 예외: kakao_private 컬렉션(카카오 REST키·리프레시 토큰)은 서버(Cloud Functions Admin SDK) 전용 —
 //       클라이언트 접근을 전면 차단한다 (Admin SDK는 보안규칙을 거치지 않으므로 서버 동작엔 영향 없음)
+//
+// 비상 잠금(2026-12-30, 백동현 전용): tops/lockdown.on == true 이면 데이터·파일 접근을 전면 거부한다.
+//   · 잠금 플래그(tops/lockdown)는 클라이언트가 못 쓰고(서버 Admin SDK만), 읽기는 언제나 허용 —
+//     모든 기기가 잠금 여부를 알고 화면을 잠그기 위함. 끄기는 /api/lockdown(Admin SDK)이 한다.
+//   · ⚠️ 켜져 있는 동안엔 모든 읽기/쓰기에 lockdown 문서 get() 1회가 더해져 읽기 비용이 늘어난다(평소엔 off).
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function locked() {
+      return exists(/databases/$(database)/documents/tops/lockdown)
+        && get(/databases/$(database)/documents/tops/lockdown).data.on == true;
+    }
+
+    // 비상 잠금 플래그 — 읽기는 전원(화면 잠금 판단용), 쓰기는 서버만(클라이언트 차단)
+    match /tops/lockdown {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // 그 외 모든 문서 — 인증 세션만, kakao_private 제외, 잠금 플래그 제외, 비상 잠금 중이 아닐 때만
     match /{col}/{doc=**} {
-      allow read, write: if request.auth != null && col != 'kakao_private';
+      allow read, write: if request.auth != null
+        && col != 'kakao_private'
+        && !(col == 'tops' && doc == 'lockdown')
+        && !locked();
     }
   }
 }
