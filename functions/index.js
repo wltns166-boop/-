@@ -1995,6 +1995,85 @@ const AUTH_LOG = () => admin.firestore().collection("kakao_private").doc("authlo
 async function _authMint(uid, claims) { return await admin.auth().createCustomToken(uid, claims); }
 function _authHash(s) { return require("crypto").createHash("sha256").update(String(s)).digest("hex").slice(0, 16); }
 // ═══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════
+// 이상 징후 알림 (2026-12-30 — 보안, 백동현에게 카톡)
+//   화면에서 민감 행동(고객 엑셀 받기·고객정보 열람·청구파일 다운로드·자료함 파일 열기)을 할 때마다
+//   /api/activity 로 알려 오면, 서버가 사람별로 10분 창에서 점수를 더해 임계(ANOM_TH)를 넘으면
+//   백동현 카톡 '나와의 채팅'으로 "[이상 징후] …" 1통(30분에 1번). 데이터는 그대로, 알림만.
+//   ⚠️ 화면이 보내 주는 신고라, 콘솔로 직접 빼 가는 경우는 못 잡음(그건 비상 잠금·서버 규칙이 담당). 이름도 화면이 보낸 값.
+// ═══════════════════════════════════════════════════════════════
+const ANOM_DOC = () => admin.firestore().collection("kakao_private").doc("anomaly");
+const ANOM_W = { excel: 100, custview: 4, claimview: 4, drivedl: 6, boarddl: 2 };   // 행동별 점수(엑셀 1회=임계 초과)
+const ANOM_LBL = { excel: "고객 엑셀 받기", custview: "고객정보 열람", claimview: "청구파일 열람", drivedl: "자료함 파일 열기", boarddl: "자료 다운로드" };
+const ANOM_TH = 60;          // 10분 창 점수 임계
+const ANOM_WIN = 10 * 60e3;  // 집계 창
+const ANOM_COOL = 30 * 60e3; // 같은 사람 재알림 간격
+async function _kkSendTextTo(names, lines) {
+  const [cfgSnap, tokSnap] = await Promise.all([KK_CFG().get(), KK_TOK().get()]);
+  const cfg = cfgSnap.exists ? (cfgSnap.data() || {}) : {};
+  if (!cfg.restKey) return { ok: false, error: "no restKey" };
+  const users = (tokSnap.exists ? (tokSnap.data() || {}) : {}).users || {};
+  const want = (names || []).map(String);
+  const ids = Object.keys(users).filter((id) => users[id] && users[id].approved && want.indexOf(String(users[id].member || "")) >= 0);
+  if (!ids.length) return { ok: false, error: "수신자 카톡 미연동/미승인" };
+  const chunks = [];
+  let cur = "";
+  (lines || []).forEach((ln) => { String(ln).split("\n").forEach((x) => { if ((cur + (cur ? "\n" : "") + x).length > 200) { if (cur) chunks.push(cur); cur = x; } else cur += (cur ? "\n" : "") + x; }); });
+  if (cur) chunks.push(cur);
+  let sent = 0, tokChanged = false;
+  for (const id of ids) {
+    const u = users[id] || {};
+    const t = await _kkAccessToken(cfg, u);
+    if (!t.at) { if (t.relink) { u.needsRelink = true; tokChanged = true; } continue; }
+    if (t.upd) { Object.assign(u, t.upd); u.needsRelink = false; tokChanged = true; }
+    let okAll = true;
+    for (const c of chunks.slice(0, 5)) {
+      const tpl = JSON.stringify({ object_type: "text", text: String(c).slice(0, 200), link: { web_url: KK_SITE, mobile_web_url: KK_SITE }, button_title: "인트라넷 열기" });
+      const r = await _kkForm("https://kapi.kakao.com/v2/api/talk/memo/default/send", { template_object: tpl }, t.at);
+      if (!r.ok) { okAll = false; break; }
+    }
+    if (okAll) sent++;
+  }
+  if (tokChanged) await KK_TOK().set({ users }, { merge: true }).catch(() => {});
+  return { ok: sent > 0, sent };
+}
+async function _anomalyHandle(body, res) {
+  const a = body.activity || {};
+  const type = String(a.type || "");
+  const w = ANOM_W[type];
+  if (!w) { res.json({ ok: true, ignored: 1 }); return; }
+  const who = String(a.who || "").trim().slice(0, 40) || "알 수 없음";
+  const n = Math.max(1, Math.min(500, parseInt(a.n, 10) || 1));
+  const now = Date.now();
+  let fire = null;
+  try {
+    await admin.firestore().runTransaction(async (tx) => {
+      const ref = ANOM_DOC();
+      const snap = await tx.get(ref);
+      const d = snap.exists ? (snap.data() || {}) : {};
+      let ev = Array.isArray(d.ev) ? d.ev.filter((e) => e && now - (e.t || 0) < 60 * 60e3) : [];
+      ev.push({ w: who, s: w * n, t: now, y: type });
+      if (ev.length > 600) ev = ev.slice(ev.length - 600);
+      const last = (d.last && typeof d.last === "object") ? d.last : {};
+      const mine = ev.filter((e) => e.w === who && now - e.t < ANOM_WIN);
+      const score = mine.reduce((acc, e) => acc + (e.s || 0), 0);
+      if (score >= ANOM_TH && now - (last[who] || 0) > ANOM_COOL) {
+        const by = {};
+        mine.forEach((e) => { by[e.y] = (by[e.y] || 0) + 1; });
+        fire = { who, by };
+        last[who] = now;
+      }
+      tx.set(ref, { ev, last }, { merge: true });
+    });
+  } catch (e) { console.warn("이상 징후 기록 실패:", String((e && e.message) || e)); }
+  if (fire) {
+    const parts = Object.keys(fire.by).map((k) => (ANOM_LBL[k] || k) + " " + fire.by[k] + "회");
+    const lines = ["[이상 징후] " + fire.who + "님", "최근 10분: " + parts.join(" · "), "확인이 필요하면 인트라넷에서 비상 잠금(🔒)을 쓸 수 있습니다."];
+    _kkSendTextTo(REM_REPORT_TO, lines).catch((e) => console.warn("이상 징후 카톡 실패:", String((e && e.message) || e)));
+  }
+  res.json({ ok: true, fired: !!fire });
+}
+
 // 비상 잠금 (2026-12-30 — 보안, 백동현 전용)
 //   대량 유출·이상 접속 때 백동현이 아이디·비밀번호로 눌러 전원 접근을 즉시 끊는다(되돌릴 수 있음).
 //   서버가 tops/lockdown.on 을 바꾸고, firestore.rules·storage.rules 가 on이면 데이터·파일 접근을 전면 거부한다.
@@ -2113,6 +2192,7 @@ exports.api = onRequest(
     // 카카오톡 일일보고서 자동 발송 관련 액션 (body.kakao = 'savekey'|'savecfg'|'authurl'|'link'|'unlink'|'approve'|'status'|'sendnow')
     if (body.authlogin) { await _authLoginHandle(body, res, req); return; }   // 서버 로그인(보안 1단계)
     if (body.lockdown) { await _lockHandle(body, res, req); return; }   // 비상 잠금(백동현 전용)
+    if (body.activity) { await _anomalyHandle(body, res); return; }   // 이상 징후 집계·카톡(보안)
     if (body.kakao) { await _kkHandle(body, res); return; }
 
     // 병력정리 PDF 드라이브 저장 (HTML → PDF 변환 후 업로드)

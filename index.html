@@ -1164,7 +1164,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.30-2</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.30-3</div>
   </div>
 </div>
 
@@ -5050,6 +5050,7 @@ function downloadCustList(){
       return true;
     });
     if(!list.length){ toast('다운로드할 고객이 없습니다.'); return; }
+    try{ _activity('excel', list.length); }catch(e){}   // 이상 징후(보안): 고객 전체 내려받기
     var headers=_CUST_TABLE_HEADERS.slice();
     if(chongmu) headers.push('담당자');
     var esc=function(v){ v=(v==null)?'':String(v); return /[",\n\r]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v; };
@@ -5319,6 +5320,16 @@ async function loadFromFirestore(){
 }
 
 // 실시간 감지 - 다른 기기에서 변경 시 자동 반영
+// ===== 이상 징후 신고 (2026-12-30, 보안) =====
+// 민감 행동을 서버에 알려 사람별로 집계 → 임계 넘으면 백동현 카톡(서버가 판단). 실패해도 화면엔 영향 없음.
+function _activity(type, n){
+  try{
+    if(!cu) return;
+    var b=JSON.stringify({activity:{who:String(cu.name||cu.id||''), type:type, n:n||1}});
+    if(navigator.sendBeacon){ try{ navigator.sendBeacon('/api/activity', new Blob([b],{type:'application/json'})); return; }catch(e){} }
+    fetch('/api/activity',{method:'POST',headers:{'Content-Type':'application/json'},body:b,keepalive:true}).catch(function(){});
+  }catch(e){}
+}
 // ===== 비상 잠금 (2026-12-30, 백동현 전용) =====
 // 대량 유출·이상 접속 때 백동현이 전원 접근을 즉시 끊는다(되돌릴 수 있음 — 흔적을 지우는 게 아님).
 // 서버가 tops/lockdown.on 을 바꾸고 firestore.rules·storage.rules 가 막는다. 화면은 잠금을 감지해 전체를 덮는다.
@@ -23628,6 +23639,7 @@ function openCustInfo(reqName, agent){
     body.innerHTML='<div class="em" style="padding:26px;color:#9090c0;text-align:center">등록된 고객 상세정보를 찾을 수 없습니다.<br><span style="font-size:13px;color:#b0b0c8">요청명: '+_alertEsc(reqName)+'</span></div>';
     mb.classList.add('open'); return;
   }
+  try{ _activity('custview', 1); }catch(e){}   // 이상 징후(보안)
   _renderCustInfoModal(found.cust, found.member);
 }
 // 고객 목록에서 이름 클릭 — 원본 배열 인덱스로 직접 열기 (famIdx는 가족 행일 때만)
@@ -41926,6 +41938,7 @@ async function downloadClaimPackage(idx, insurer){
   a.href=pdf;
   a.download='청구서류_'+(insurer?insurer+'_':'')+(c.custName||'')+'_'+(c.packageDate||tds())+'.pdf';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  try{ _activity('claimview', 1); }catch(e){}   // 이상 징후(보안)
   toast((insurer?insurer+' ':'')+'다운로드 완료!');
 }
 
@@ -46054,6 +46067,7 @@ function dvOpenFile(name){
   if(w){ try{ w.document.write('<!doctype html><meta charset="utf-8"><title>여는 중…</title><body style="font-family:sans-serif;padding:24px;color:#333">파일을 불러오는 중입니다…</body>'); }catch(e){} }
   else { toast('팝업이 차단됐습니다 — 이 사이트의 팝업을 허용해 주세요.'); return; }
   st.busy=true;
+  try{ _activity('drivedl', 1); }catch(e){}   // 이상 징후(보안)
   var member=st.member, pathStr=st.path.join('/');
   _driveProxy({ action:'dvFile', member:member, path:pathStr, name:nm }).then(function(r){
     if(!r||r.error||!r.ok){
