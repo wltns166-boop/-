@@ -789,11 +789,30 @@ async function _kkHandle(body, res) {
       res.json({ ok: true });
       return;
     }
+    // 백업 바로 실행(확인용 — 10분에 1번만)
+    if (action === "backupnow") {
+      const bs = await BK_DOC().get();
+      const lt = bs.exists ? Number((bs.data() || {}).runTs || 0) : 0;
+      if (Date.now() - lt < 10 * 60e3) { res.status(429).json({ ok: false, error: "10분 안에 다시 실행할 수 없습니다" }); return; }
+      await BK_DOC().set({ runTs: Date.now() }, { merge: true });
+      try {
+        const r = await _bkRun();
+        await BK_DOC().set({ last: _kkToday() + " " + _kkHm(), ok: true, docs: r.docs, bytes: r.bytes, cols: r.cols, err: "" }, { merge: true });
+        res.json({ ok: true, result: r });
+      } catch (e) {
+        const msg = String((e && (e.stack || e.message)) || e).slice(0, 900);
+        await BK_DOC().set({ last: _kkToday() + " " + _kkHm(), ok: false, err: msg }, { merge: true }).catch(() => {});
+        res.status(500).json({ ok: false, error: msg });
+      }
+      return;
+    }
     if (action === "status") {
-      const [cfgSnap, tokSnap] = await Promise.all([KK_CFG().get(), KK_TOK().get()]);
+      const [cfgSnap, tokSnap, bkSnap] = await Promise.all([KK_CFG().get(), KK_TOK().get(), BK_DOC().get().catch(() => null)]);
       const cfg = cfgSnap.exists ? (cfgSnap.data() || {}) : {};
       const users = (tokSnap.exists && (tokSnap.data() || {}).users) || {};
+      const bk = (bkSnap && bkSnap.exists) ? (bkSnap.data() || {}) : {};
       res.json({
+        backup: { last: bk.last || "", ok: !!bk.ok, docs: bk.docs || 0, bytes: bk.bytes || 0, cols: bk.cols || 0, err: bk.err || "" },   // 매일 자동 백업 결과(2026-12-29)
         ok: true,
         keySet: !!cfg.restKey,
         keyHint: cfg.restKey ? (String(cfg.restKey).slice(0, 4) + "····" + String(cfg.restKey).slice(-4)) : "",
@@ -1494,6 +1513,89 @@ async function _kkErrRec(where, x) {
     await KK_CFG().set({ lastErr: { t: _kkToday() + " " + _kkHm(), where, msg } }, { merge: true });
   } catch (e) {}
 }
+// ═══════════════════════════════════════════════════════════════
+// 매일 자동 백업 (2026-12-29 백동현 요청)
+//   - 매일 03:17(KST) Firestore 전체(모든 컬렉션·하위 컬렉션)를 컬렉션마다 gzip JSON으로
+//     Storage `backups/YYYY-MM-DD/<컬렉션>.json.gz`에 저장 + manifest.json
+//   - backups/ 경로는 storage.rules 기본 차단(클라이언트 읽기·쓰기 불가) — 서버(관리자 SDK)만 접근
+//   - BK_KEEP_DAYS일 지난 날짜 폴더는 지움. 결과는 kakao_private/backup 문서({last,ok,docs,bytes,cols,err}) → /api/kakao status의 backup
+//   - Storage 파일(사진·PDF)은 복사하지 않음(용량·비용) — 글자 데이터만
+//   - 복원: 그 날짜의 json.gz를 받아 문서를 다시 써 넣음(필요할 때 수동 — 자동 복원 없음)
+// ═══════════════════════════════════════════════════════════════
+const BK_KEEP_DAYS = 30;
+const BK_DOC = () => admin.firestore().collection("kakao_private").doc("backup");
+function _bkVal(v) {
+  if (v === null || v === undefined) return v === undefined ? null : v;
+  if (v instanceof admin.firestore.Timestamp) return { __t: "ts", v: v.toDate().toISOString() };
+  if (v instanceof admin.firestore.GeoPoint) return { __t: "geo", lat: v.latitude, lng: v.longitude };
+  if (v instanceof admin.firestore.DocumentReference) return { __t: "ref", v: v.path };
+  if (Buffer.isBuffer(v) || v instanceof Uint8Array) return { __t: "bytes", v: Buffer.from(v).toString("base64") };
+  if (Array.isArray(v)) return v.map(_bkVal);
+  if (typeof v === "object") { const o = {}; Object.keys(v).forEach((k) => { o[k] = _bkVal(v[k]); }); return o; }
+  return v;
+}
+async function _bkCollect(col, out, depth) {
+  const snap = await col.get();
+  const rows = [];
+  snap.docs.forEach((d) => rows.push({ id: d.id, path: d.ref.path, data: _bkVal(d.data()) }));
+  out.push({ path: col.path, rows });
+  if (depth >= 3) return;
+  // 하위 컬렉션 찾기 — 문서 20개씩 동시에(문서가 많은 컬렉션에서 시간 절약)
+  for (let i = 0; i < snap.docs.length; i += 20) {
+    const lists = await Promise.all(snap.docs.slice(i, i + 20).map((d) => d.ref.listCollections().catch(() => [])));
+    for (const subs of lists) for (const sc of subs) await _bkCollect(sc, out, depth + 1);
+  }
+}
+async function _bkRun() {
+  const zlib = require("zlib");
+  const db = admin.firestore();
+  const bucket = admin.storage().bucket();
+  const day = _kkToday();
+  const t0 = Date.now();
+  const cols = await db.listCollections();
+  let docs = 0, bytes = 0, files = 0;
+  const manifest = { day, at: new Date().toISOString(), cols: [] };
+  for (const c of cols) {
+    const out = [];
+    await _bkCollect(c, out, 0);
+    // 최상위 컬렉션 하나 = 파일 하나(그 아래 하위 컬렉션도 같은 파일에 함께)
+    const n = out.reduce((a, x) => a + x.rows.length, 0);   // out[0]=최상위 컬렉션, 그 뒤=하위 컬렉션
+    const buf = zlib.gzipSync(Buffer.from(JSON.stringify({ v: 1, day, collections: out }), "utf8"));
+    await bucket.file("backups/" + day + "/" + c.id.replace(/[^A-Za-z0-9_\-]/g, "_") + ".json.gz")
+      .save(buf, { resumable: false, contentType: "application/gzip", metadata: { cacheControl: "no-store" } });
+    docs += n; bytes += buf.length; files++;
+    manifest.cols.push({ id: c.id, docs: n, gz: buf.length, sub: out.length - 1 });
+  }
+  manifest.ms = Date.now() - t0;
+  await bucket.file("backups/" + day + "/manifest.json").save(Buffer.from(JSON.stringify(manifest, null, 1), "utf8"), { resumable: false, contentType: "application/json" });
+  // 오래된 백업 정리 — 폴더 이름(YYYY-MM-DD)으로 판단
+  const cut = new Date(Date.now() + 9 * 3600e3 - BK_KEEP_DAYS * 86400e3).toISOString().slice(0, 10);
+  let removed = 0;
+  try {
+    const [all] = await bucket.getFiles({ prefix: "backups/" });
+    for (const f of all) {
+      const m = /^backups\/(\d{4}-\d{2}-\d{2})\//.exec(f.name);
+      if (m && m[1] < cut) { await f.delete().catch(() => {}); removed++; }
+    }
+  } catch (e) { console.warn("오래된 백업 정리 실패:", String((e && e.message) || e)); }
+  return { day, docs, bytes, cols: files, removed };
+}
+exports.dailyBackup = onSchedule(
+  { schedule: "17 3 * * *", timeZone: "Asia/Seoul", region: "us-central1", memory: "1GiB", timeoutSeconds: 540, retryCount: 2 },
+  async () => {
+    try {
+      const r = await _bkRun();
+      await BK_DOC().set({ last: _kkToday() + " " + _kkHm(), ok: true, docs: r.docs, bytes: r.bytes, cols: r.cols, err: "" }, { merge: true });
+      console.log("자동 백업 완료:", JSON.stringify(r));
+    } catch (e) {
+      const msg = String((e && (e.stack || e.message)) || e).slice(0, 900);
+      await BK_DOC().set({ last: _kkToday() + " " + _kkHm(), ok: false, err: msg }, { merge: true }).catch(() => {});
+      console.error("자동 백업 실패:", msg);
+      throw e;   // 스케줄러 재시도
+    }
+  }
+);
+
 exports.kakaoDaily = onSchedule(
   { schedule: "*/5 * * * *", timeZone: "Asia/Seoul", region: "us-central1", memory: "2GiB", timeoutSeconds: 300 },
   async () => {

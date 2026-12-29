@@ -636,6 +636,12 @@
 - 자동발송 실행 여부는 콘솔 없이도 판별 가능: `tops/data`의 `dsnap`에서 그날 `fin:1` 유무(익명 인증 Firestore REST로 읽힘 —
   fin은 카톡 전송 전에 찍히므로 "없음 = 발송 로직 미실행", 카톡 실패와 구별됨).
 
+## 3.115 매일 자동 백업 (2026-12-29 — 백동현 요청, functions만)
+
+- functions `dailyBackup`(매일 03:17 KST, 실패 시 재시도 2회)이 Firestore **모든 컬렉션(하위 컬렉션 포함)**을 최상위 컬렉션마다 gzip JSON으로 Storage `backups/YYYY-MM-DD/<컬렉션>.json.gz` + `manifest.json`에 저장, **30일**(`BK_KEEP_DAYS`) 지난 날짜 폴더는 지움. 값은 `_bkVal`(Timestamp→{__t:'ts'}, bytes→base64 등).
+- `backups/`는 storage.rules 기본 차단(클라이언트 접근 불가) — 관리자 SDK만. 결과 `kakao_private/backup`={last,ok,docs,bytes,cols,err}, `/api/kakao` status의 `backup`으로 확인. 바로 실행 `action:"backupnow"`(10분 1회 — 호스팅 60초 제한으로 504가 나도 서버는 계속 돎, status로 확인).
+- ⚠️ Storage 파일(사진·PDF·녹취)은 백업하지 않음(글자 데이터만). 자동 복원 없음 — 사고 시 그 날짜 json.gz에서 필요한 문서만 골라 다시 써 넣음(요청자 승인 필요 — 1.4).
+
 ## 3.12 Firestore tops/data 1MiB 한도 — 2026-08-31 저장 거부 실사고 (함정 B 계열)
 
 - **증상**: 팀원 리쿠르팅 카드가 6장째부터 "저장은 되는데 새로고침하면 사라짐". 실제로는 **팀 전체의
