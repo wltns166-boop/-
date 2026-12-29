@@ -798,7 +798,9 @@ async function _kkHandle(body, res) {
       try {
         const r = await _bkRun();
         await BK_DOC().set({ last: _kkToday() + " " + _kkHm(), ok: true, docs: r.docs, bytes: r.bytes, cols: r.cols, err: "" }, { merge: true });
-        res.json({ ok: true, result: r });
+        const fr = body.files ? await _bkFiles(240e3) : null;
+        if (fr) await BK_DOC().set({ files: fr }, { merge: true });
+        res.json({ ok: true, result: r, files: fr });
       } catch (e) {
         const msg = String((e && (e.stack || e.message)) || e).slice(0, 900);
         await BK_DOC().set({ last: _kkToday() + " " + _kkHm(), ok: false, err: msg }, { merge: true }).catch(() => {});
@@ -812,7 +814,7 @@ async function _kkHandle(body, res) {
       const users = (tokSnap.exists && (tokSnap.data() || {}).users) || {};
       const bk = (bkSnap && bkSnap.exists) ? (bkSnap.data() || {}) : {};
       res.json({
-        backup: { last: bk.last || "", ok: !!bk.ok, docs: bk.docs || 0, bytes: bk.bytes || 0, cols: bk.cols || 0, err: bk.err || "" },   // 매일 자동 백업 결과(2026-12-29)
+        backup: { last: bk.last || "", ok: !!bk.ok, docs: bk.docs || 0, bytes: bk.bytes || 0, cols: bk.cols || 0, err: bk.err || "", files: bk.files || null },   // 매일 자동 백업 결과(2026-12-29)
         ok: true,
         keySet: !!cfg.restKey,
         keyHint: cfg.restKey ? (String(cfg.restKey).slice(0, 4) + "····" + String(cfg.restKey).slice(-4)) : "",
@@ -1580,13 +1582,66 @@ async function _bkRun() {
   } catch (e) { console.warn("오래된 백업 정리 실패:", String((e && e.message) || e)); }
   return { day, docs, bytes, cols: files, removed };
 }
+// ── 파일(사진·PDF·녹취 등) 백업 — 2026-12-29 백동현 '전체백업' ──
+//   원본 파일을 `backups/files/<원래 경로>`로 서버 안에서 복사(받아 오지 않음). 이미 복사한 파일은
+//   목록(backups/files-index.json — {경로:{h:md5,d:지워진 날짜?}})으로 비교해 새로 생기거나 바뀐 것만 복사.
+//   원본이 지워져도 복사본은 BK_KEEP_DAYS일 더 보관한 뒤 지움. 한 번에 다 못 하면(시간 예산) 다음 실행이 이어서.
+const BK_FILES_IDX = "backups/files-index.json";
+async function _bkFiles(budgetMs) {
+  const bucket = admin.storage().bucket();
+  const t0 = Date.now();
+  const day = _kkToday();
+  let idx = {};
+  try { const [b] = await bucket.file(BK_FILES_IDX).download(); idx = JSON.parse(b.toString("utf8")) || {}; } catch (e) { idx = {}; }
+  const [all] = await bucket.getFiles({ autoPaginate: true });
+  const live = {};
+  const todo = [];
+  let total = 0, totalBytes = 0;
+  for (const f of all) {
+    const n = f.name;
+    if (!n || n.startsWith("backups/") || n.endsWith("/")) continue;
+    const h = String((f.metadata && f.metadata.md5Hash) || (f.metadata && f.metadata.size) || "");
+    live[n] = 1; total++; totalBytes += Number((f.metadata && f.metadata.size) || 0);
+    const cur = idx[n];
+    if (!cur || cur.h !== h || cur.d) todo.push({ f, n, h });
+  }
+  let copied = 0, copiedBytes = 0, failed = 0, done = true;
+  const saveIdx = () => bucket.file(BK_FILES_IDX).save(Buffer.from(JSON.stringify(idx), "utf8"), { resumable: false, contentType: "application/json" });
+  for (let i = 0; i < todo.length; i += 10) {
+    if (Date.now() - t0 > budgetMs) { done = false; break; }
+    await Promise.all(todo.slice(i, i + 10).map(async (t) => {
+      try {
+        await t.f.copy(bucket.file("backups/files/" + t.n));
+        idx[t.n] = { h: t.h, c: day };
+        copied++; copiedBytes += Number((t.f.metadata && t.f.metadata.size) || 0);
+      } catch (e) { failed++; console.warn("파일 백업 실패:", t.n, String((e && e.message) || e)); }
+    }));
+    if (i % 200 === 190) await saveIdx().catch(() => {});
+  }
+  // 원본이 지워진 파일: 지워진 날짜 기록 → BK_KEEP_DAYS일 지나면 복사본도 지움
+  const cut = new Date(Date.now() + 9 * 3600e3 - BK_KEEP_DAYS * 86400e3).toISOString().slice(0, 10);
+  let purged = 0;
+  for (const n of Object.keys(idx)) {
+    if (live[n]) { if (idx[n].d) delete idx[n].d; continue; }
+    if (!idx[n].d) { idx[n].d = day; continue; }
+    if (idx[n].d < cut) {
+      await bucket.file("backups/files/" + n).delete().catch(() => {});
+      delete idx[n]; purged++;
+    }
+  }
+  await saveIdx();
+  return { files: total, filesBytes: totalBytes, copied, copiedBytes, failed, purged, filesDone: done, left: done ? 0 : todo.length - copied - failed };
+}
 exports.dailyBackup = onSchedule(
   { schedule: "17 3 * * *", timeZone: "Asia/Seoul", region: "us-central1", memory: "1GiB", timeoutSeconds: 540, retryCount: 2 },
   async () => {
     try {
+      const t0 = Date.now();
       const r = await _bkRun();
       await BK_DOC().set({ last: _kkToday() + " " + _kkHm(), ok: true, docs: r.docs, bytes: r.bytes, cols: r.cols, err: "" }, { merge: true });
-      console.log("자동 백업 완료:", JSON.stringify(r));
+      const fr = await _bkFiles(Math.max(60e3, 480e3 - (Date.now() - t0)));
+      await BK_DOC().set({ files: fr }, { merge: true });
+      console.log("자동 백업 완료:", JSON.stringify(r), JSON.stringify(fr));
     } catch (e) {
       const msg = String((e && (e.stack || e.message)) || e).slice(0, 900);
       await BK_DOC().set({ last: _kkToday() + " " + _kkHm(), ok: false, err: msg }, { merge: true }).catch(() => {});

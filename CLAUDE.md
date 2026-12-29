@@ -640,7 +640,8 @@
 
 - functions `dailyBackup`(매일 03:17 KST, 실패 시 재시도 2회)이 Firestore **모든 컬렉션(하위 컬렉션 포함)**을 최상위 컬렉션마다 gzip JSON으로 Storage `backups/YYYY-MM-DD/<컬렉션>.json.gz` + `manifest.json`에 저장, **30일**(`BK_KEEP_DAYS`) 지난 날짜 폴더는 지움. 값은 `_bkVal`(Timestamp→{__t:'ts'}, bytes→base64 등).
 - `backups/`는 storage.rules 기본 차단(클라이언트 접근 불가) — 관리자 SDK만. 결과 `kakao_private/backup`={last,ok,docs,bytes,cols,err}, `/api/kakao` status의 `backup`으로 확인. 바로 실행 `action:"backupnow"`(10분 1회 — 호스팅 60초 제한으로 504가 나도 서버는 계속 돎, status로 확인).
-- ⚠️ Storage 파일(사진·PDF·녹취)은 백업하지 않음(글자 데이터만). 자동 복원 없음 — 사고 시 그 날짜 json.gz에서 필요한 문서만 골라 다시 써 넣음(요청자 승인 필요 — 1.4).
+- **파일도 백업(같은 날 '전체백업')**: `_bkFiles` — Storage 원본 파일 전부를 `backups/files/<원래 경로>`로 서버 안 복사, 목록 `backups/files-index.json`({경로:{h:md5,c:복사일,d:원본 지워진 날}})으로 새로 생기거나 바뀐 것만 복사, 원본이 지워진 지 30일 지나면 복사본 삭제. 실행마다 시간 예산(스케줄 ~8분·backupnow는 `files:true`일 때 4분) — 다 못 하면 다음 실행이 이어서(status `backup.files.left`). 같은 버킷 안이라 버킷 자체가 사라지는 사고는 못 막음.
+- ⚠️ 자동 복원 없음 — 사고 시 그 날짜 json.gz에서 필요한 문서만 골라 다시 써 넣음(요청자 승인 필요 — 1.4).
 
 ## 3.12 Firestore tops/data 1MiB 한도 — 2026-08-31 저장 거부 실사고 (함정 B 계열)
 
