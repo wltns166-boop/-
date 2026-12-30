@@ -25,10 +25,12 @@ service cloud.firestore {
     }
 
     // 그 외 모든 문서 — 인증 세션만, kakao_private 제외, 잠금 플래그 제외, 비상 잠금 중이 아닐 때만
-    match /{col}/{doc=**} {
+    // ⚠️ 문서 id는 {id}로 따로 받는다 — {doc=**}는 글자가 아니라 경로라서 doc == 'lockdown' 비교가 항상 거짓이 되고,
+    //    익명 세션이 비상 잠금을 켤 수 있었다(2026-12-30 모의 환경에서 확인)
+    match /{col}/{id}/{rest=**} {
       allow read, write: if request.auth != null
         && col != 'kakao_private'
-        && !(col == 'tops' && doc == 'lockdown')
+        && !(col == 'tops' && id == 'lockdown')
         && !locked();
     }
   }
