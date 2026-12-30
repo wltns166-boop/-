@@ -51,6 +51,8 @@
   · 이후 2단계(고객·청구를 사람별 문서로 나눠 '본인 고객만'을 서버에서), 3단계(주민번호·카드번호·보험사 비밀번호 암호화 — 열쇠는 서버만)는 백동현과 상의 후.
   · 같은 날 백동현 작업: **매일 자동 백업**(3.115 — Firestore 전체 + Storage 파일 2,843개·3.2GB, 매일 03:17, 30일 보관, 첫 백업 성공), **카톡 자동 발송 고장 복구**(3.8 끝 — 12/26부터 실적·출장보고 미발송, functions 재배포로 복구, 실패 시 `cfg.lastErr` 기록). 우재균·윤성민·방정식·임예린·구지원은 카톡 연동 만료 — 본인 재연동 필요.
 - **최근 끝낸 작업 (11/04)**:
+  · [백동현] **⚠️ Storage 업로드 전면 불가 긴급 복구 (12/30)**: 어제 비상잠금(v2026.12.30-2) 때 storage.rules에 넣은 교차 서비스 조회(`_locked`=firebase.firestore.get)가 이 프로젝트에서 평가 실패 → lockdown off인데도 **16시 배포 이후 전 지점 파일 업로드가 `storage/unauthorized`로 전면 거부**되고 있었음(실제 SDK 테스트로 확인). storage.rules에서 교차 조회 제거·`request.auth != null`로 복구(커밋 `47093c7`, firebase 배포 성공, SDK 업로드 복구 확인). 자세히 3.56. index.html 무변경(라이브 v2026.12.30-3 그대로).
+  · [백동현] **우재균 FA님 자녀 돌잔치 초대 공지 (12/30, 박희제 때와 동일 방식)**: 메인화면 팝업 공지 REST 등록 — "(행사공지) 우재균 FA님 자녀분 첫 돌잔치에 초대합니다", 아기 우아윤·2027-01-17(일) 오전 11:30·마이어스 웨딩·파티 스텔라홀(수원)·모바일 초대장 링크(g-day.co.kr), 카드 이미지 Storage `notice_files/`에 업로드, vm swipe, 팝업 2026-12-30~2027-01-17(nid `n17985937642637ice`). 팝업 기간은 백동현 요청 시 조정.
   · [박지순] **시험신청 신청 지역·합격과목 '없음'**(v2026.12.28-1 — 3.89 끝): 폼 신청과목 아래 '신청 지역' 라디오(서울·부산·대전·광주 → `exams[].region`), 목록 신청과목 칸 아래 '지역: ○○'·일일보고 접수과목 뒤 (지역), 합격과목 미선택은 '없음'(회색).
   · [박지순] **주마감 개인 월간 보고서 + 관리자 주차별 피드백**(v2026.12.24-2 — 5.7): 팀 제출 현황 관리 오른쪽 '보고서' 열 [보기] → 창 `#wcr_pop`(그 사람의 그 달 주마감 전체·월 합계, ‹ › 달 이동), 주차마다 관리자만 피드백 저장, v-4부터 미제출 주도 가능(저장 `wcfb['이름|주차']`).
   · [백동현] **DB신청 [설정] 저장 → 메인화면 팝업 공지 자동**(v2026.12.24-1 — 4.99786 끝): 설정 창 아래 체크(기본 켬) '저장하면 메인화면 팝업 공지 올리기' → `_dbqNotice`가 공지사항에 '[DB신청] YYYY년 M월 배정 DB 신청 — M/D 마감'(업체·금액·신청 방법·계좌 + 11/23 'DB신청 안내' 그림) 등록, 팝업 기간 오늘~마감일. 같은 달은 `dbqym`으로 찾아 고쳐 씀(중복 없음).
@@ -450,7 +452,8 @@
 
 - 대량 유출·이상 접속 때 **백동현만** 눌러 전원 데이터·파일 접근을 즉시 끊음(되돌릴 수 있음 — 흔적 삭제가 아니라 문 잠그기, 데이터·백업 그대로). 애초 요청은 "전부 폭파(흔적 삭제)"였으나 증거 인멸·공격자 자폭 위험이라 거절하고 접근 차단으로 만듦(대화 기록).
 - 서버 `/api/lockdown`(functions `_lockHandle`, `body.lockdown={on,id,pw}`) — `LOCK_ADMINS`(['백동현'])만 + admov 직접 비밀번호(3.55 규칙). `tops/lockdown`={on,by,t}에 씀. `{query:1}`=상태만. `/api/kakao` status에 `lockdown`.
-- 규칙: **firestore.rules·storage.rules가 `tops/lockdown.on==true`면 전면 거부**. firestore `locked()`=exists+get, `tops/lockdown`은 읽기 전원·쓰기 서버만, 그 외 `!locked()`. storage `_locked()`=firebase.firestore.get, 모든 match에 `&& !_locked()`. ⚠️ 켜져 있는 동안 읽기/쓰기마다 lockdown get() 1회(평소 off면 exists 1회) — 소규모라 수용, 비용 늘면 규칙 enforcement 빼고 화면 잠금만 남길 수 있음.
+- 규칙: **firestore.rules가 `tops/lockdown.on==true`면 전면 거부**. firestore `locked()`=exists+get(같은 서비스 조회 — 정상), `tops/lockdown`은 읽기 전원·쓰기 서버만, 그 외 `!locked()`. ⚠️ 켜져 있는 동안 읽기/쓰기마다 lockdown get() 1회(평소 off면 exists 1회) — 소규모라 수용.
+  · ⚠️ **storage.rules는 lockdown을 enforce하지 않음 (2026-12-30 긴급 복구)**: 애초 storage.rules에 `_locked()`=`firebase.firestore.exists/get`(**교차 서비스** 조회)을 넣었는데, 이 프로젝트에선 그 교차 조회 평가가 실패해 lockdown 문서가 없어도(평소 off) **모든 인증 사용자의 Storage 접근이 `storage/unauthorized`로 거부**됨(v2026.12.30-2 배포 ~16시부터 전 지점 청구 서류·사진·공지 첨부 업로드 전면 불가). 실제 Firebase SDK 익명 로그인→업로드 테스트로 확인. → storage.rules에서 `_locked()`를 제거하고 `request.auth != null`로 되돌림(커밋 `47093c7`). **Storage 규칙에서 `firebase.firestore.*` 교차 조회를 다시 쓰지 말 것.** 비상 잠금은 Firestore 데이터 잠금 + 화면 잠금(`_lockApply`)으로 동작하며, Storage 파일은 어차피 다운로드 토큰 URL로도 열려 규칙 잠금 효과가 제한적임(0장 로드맵 3). Storage까지 막으려면 교차 조회가 아닌 다른 방식(예: 서버가 lockdown 시 토큰 회수)이 필요 — 별도 과제.
 - 화면: 상단바 `#tb_lockdown`(백동현만, setAdmin이 LOCK_ADMINS로 표시) → `lockdownOpen()`(아이디·비밀번호) → `_lockTrigger`. 감지 `_lockSub`(startRealtimeSync에서 `tops/lockdown` onSnapshot) → `_lockApply`가 `#lockdown_screen`(z 2147483646) 전체 덮기, 백동현은 해제칸(`_lockUnlock`)·그 외는 "관리자 문의". 2026-12-30 배포·점검: off 상태 정상 데이터 읽기 확인, 실제 켜고 끄기 시험은 백동현 비밀번호 필요(미수행).
 - 한계: 이미 내려받아 간 사본은 못 지움(앞으로의 접근만 차단 — 그래서 3.57 알림이 함께 있어야 제때 누름). 켜기·끄기 모두 같은 비밀번호.
 
