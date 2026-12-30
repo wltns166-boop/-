@@ -6,6 +6,10 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
+// Node 22는 주소가 여러 개인 서버에 붙을 때 주소마다 250ms 안에 연결되지 않으면 끊는다(autoSelectFamily).
+//   이 함수는 미국(us-central1)에 있어 한국 서버(카카오·네이버·솔라피)까지 왕복만 200ms 안팎이라 걸리기 쉬움 → 5초로 늘림
+//   (2026-12-30 카톡 "fetch failed"의 원인 후보 중 하나 — 확정 아님. 진짜 이유는 _kkNetWhy가 cfg.lastErr에 남김).
+try { require("net").setDefaultAutoSelectFamilyAttemptTimeout(5000); } catch (e) {}
 if (!admin.apps.length) admin.initializeApp();
 
 // ═══════════════════════════════════════════════════════════════
@@ -62,9 +66,59 @@ async function _kkForm(url, params, bearer) {
   Object.keys(params).forEach((k) => { if (params[k] !== undefined && params[k] !== null && params[k] !== "") body.append(k, params[k]); });
   const headers = { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" };
   if (bearer) headers.Authorization = "Bearer " + bearer;
-  const r = await fetch(url, { method: "POST", headers, body: body.toString() });
-  let j; try { j = await r.json(); } catch (e) { j = {}; }
-  return { ok: r.ok, status: r.status, data: j };
+  // 연결 실패는 예외로 던지지 않고 {ok:false,status:0}로 돌려준다(2026-12-30) — 던지면 한 사람의 연결 실패로 나머지 발송이
+  //   전부 멈추고, 이미 받은 사람도 5분마다 다시 받게 되며, 새로 받은 카카오 토큰도 저장되지 않는다.
+  // 다시 시도는 "연결되기 전" 실패만 — 보낸 뒤 끊긴 것은 도착했을 수 있어 다시 보내면 카톡이 두 번 감.
+  // 자동 발송 중 이미 연결 불가가 확인됐으면 바로 실패로 — 한 사람씩 기다리다 300초를 넘기면 '오늘 보냄' 표식이 안 풀려 그날 누락됨
+  if (_kkDaily && _kkNetBad) return { ok: false, status: 0, data: { msg: _kkNetLast, error_description: _kkNetLast } };
+  const tries = _kkNetBad ? 1 : 3;
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, 1000 * i));
+    try {
+      const r = await _kkPost(url, headers, body.toString());
+      _kkNetBad = false;
+      return r;
+    } catch (e) { last = e; if (e.kkConnected) break; }
+  }
+  if (!last.kkConnected) _kkNetBad = true;
+  const why = "카카오 서버 연결 실패(" + (last.kkConnected ? "연결 뒤 끊김" : "연결 안 됨") + ") — " + _kkNetWhy(last);
+  console.warn(why);
+  _kkNetLast = why;
+  return { ok: false, status: 0, data: { msg: why, error_description: why } };
+}
+let _kkDaily = false, _kkNetLast = "";   // 자동 발송(kakaoDaily) 실행 중인지 · 마지막 연결 실패 이유
+let _kkNetBad = false;   // 마지막 카카오 호출이 끝내 연결되지 않았는지 — kakaoDaily가 끝에 보고 서버를 새로 띄움
+// 오류 안에 숨은 진짜 이유까지(주소별 오류 포함)
+function _kkNetWhy(e) {
+  const out = [];
+  const add = (x) => { if (!x || out.length > 5) return; out.push([x.code, x.message, x.address].filter(Boolean).join(" ")); (x.errors || []).forEach(add); add(x.cause); };
+  add(e);
+  return out.join(" / ").slice(0, 400);
+}
+// fetch 대신 매번 새 연결로 보냄(굳은 연결을 다시 쓰지 않음)
+function _kkPost(url, headers, body) {
+  return new Promise((resolve, reject) => {
+    let connected = false;
+    const fail = (e) => { e.kkConnected = connected; reject(e); };
+    const req = require("https").request(url, {
+      method: "POST", agent: false, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 5000,
+      headers: Object.assign({}, headers, { "Content-Length": Buffer.byteLength(body) })
+    }, (res) => {
+      const buf = [];
+      res.on("data", (c) => buf.push(c));
+      res.on("error", fail);
+      res.on("end", () => {
+        clearTimeout(tm);
+        let j; try { j = JSON.parse(Buffer.concat(buf).toString("utf8")) || {}; } catch (e) { j = {}; }
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, data: j });
+      });
+    });
+    const tm = setTimeout(() => req.destroy(Object.assign(new Error("15초 동안 응답 없음"), { code: "KK_TIMEOUT" })), 15000);
+    req.on("socket", (s) => s.once("secureConnect", () => { connected = true; }));
+    req.on("error", (e) => { clearTimeout(tm); fail(e); });
+    req.end(body);
+  });
 }
 
 // index.html 일일보고서와 동일한 집계: 당월 인정/영수/건수 + 스냅샷 diff로 "오늘 반영"
@@ -1658,6 +1712,15 @@ exports.dailyBackup = onSchedule(
 exports.kakaoDaily = onSchedule(
   { schedule: "*/5 * * * *", timeZone: "Asia/Seoul", region: "us-central1", memory: "2GiB", timeoutSeconds: 300 },
   async () => {
+    _kkNetBad = false; _kkNetLast = ""; _kkDaily = true;
+    try { await _kakaoDailyRun(); } finally { _kkDaily = false; }
+    if (_kkNetLast) await _kkErrRec("net", _kkNetLast);   // 일부만 못 받은 경우에도 이유를 남김
+    // 여러 번 시도해도 카카오에 연결되지 않으면 이 서버를 끝내고 다음 턴(5분 뒤)은 새 서버에서 — 5분마다 같은 서버가 계속 쓰여
+    //   한 번 막히면 재배포할 때까지 며칠씩 실패하던 문제(2026-12-26~30). 실패 표식은 위에서 이미 되돌려 놓았으므로 다음 턴에 다시 보냄.
+    if (_kkNetBad) { console.error("카카오 연결 불가 — 서버를 새로 띄우기 위해 종료"); process.exit(1); }
+  }
+);
+async function _kakaoDailyRun() {
     const cfgSnap = await KK_CFG().get();
     const cfg = cfgSnap.exists ? (cfgSnap.data() || {}) : {};
     const today = _kkToday();
@@ -1794,8 +1857,7 @@ exports.kakaoDaily = onSchedule(
     } else {
       console.log("kakaoDaily 발송 완료:", r.sent + "명");
     }
-  }
-);
+}
 
 // Firebase 시크릿에 저장한 API 키
 //   설정: firebase functions:secrets:set ANTHROPIC_API_KEY (Claude 키)
