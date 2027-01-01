@@ -25773,7 +25773,7 @@ var WKMT_ITEMS=[
   {k:'recruit',nm:'리쿠르팅리스트',ds:'팀원별 리쿠르팅 대상자'},
   {k:'perf',nm:'전체실적',ds:'팀 합계와 팀원별 실적 순위'},
   {k:'teams',nm:'팀별실적',ds:'하부 팀(팀장별) 실적 비교'},
-  {k:'mom',nm:'전월 대비 현재실적',ds:'전월과 이번 달 실적을 팀 합계·팀원별 막대로 비교'},
+  {k:'mom',nm:'전월 대비 현재실적',ds:'팀 합계를 전월과 비교(막대 + 기준표)'},
   {k:'monthly',nm:'월별 매출 변화',ds:'최근 12개월 팀 인정·영수실적과 전월 대비 증감'},
   {k:'goal',nm:'월간목표실적',ds:'팀원별 월간 목표 대비 실적'}
 ];
@@ -25845,22 +25845,26 @@ function _wkmtMonSum(mon){ if(!mon||!mon.length) return ''; var cur=mon[mon.leng
   return _mtYmLabel(cur.ym)+(ing?'(진행 중)':'')+' 인정실적 '+_wkmtMan(cur.a).toLocaleString()+'만원'+(ch.t==='-'?'':' · 전월 대비 '+ch.t)+' · '+(nM<mon.length?'최근 '+nM:'12')+'개월 평균 '+_wkmtMan(tot/nM).toLocaleString()+'만원'+(best.a>0?' · 최고 '+(+q[0])+'년 '+(+q[1])+'월 '+_wkmtMan(best.a).toLocaleString()+'만원':''); }
 // 전월 대비 현재실적 공용 (v2027.01.01-5) — 증감 글자 · 팀원 줄(현재 실적 많은 순 10명, 만원) · 한 줄 요약 · 묶음 막대 그리기(두 빌더가 자기 도형·글자 함수를 넘김)
 function _wkmtChg(cur,prev){ if(!(prev>0)) return cur>0?{t:'신규',d:1}:{t:'-',d:0}; var r=Math.round((cur-prev)/prev*100); return {t:(r>0?'▲':(r<0?'▼':''))+Math.abs(r)+'%',d:r>0?1:(r<0?-1:0)}; }
-function _wkmtMomRows(d){ var pa=d.pagg||{}; return d.team.map(function(n){ return {n:n,cur:_wkmtMan(d.agg[n].a),prev:_wkmtMan((pa[n]||{}).a)}; })
-  .filter(function(r){ return r.cur>0||r.prev>0; }).sort(function(a,b){ return b.cur-a.cur||b.prev-a.prev; }).slice(0,10); }
+function _wkmtMomRows(d){ var pa=d.pagg||{}, pt=d.ptot||{c:0,a:0,ay:0}, act=function(o){ return d.team.filter(function(n){ var v=o[n]; return v&&(v.a>0||v.c>0); }).length; }, nc=act(d.agg), np=act(pa);   // 팀 자체 비교 — 팀 합계 지표 5개(앞 3개는 막대에도)
+  return [{n:'인정실적',u:'만원',cur:_wkmtMan(d.tot.a),prev:_wkmtMan(pt.a)},{n:'영수실적',u:'만원',cur:_wkmtMan(d.tot.ay),prev:_wkmtMan(pt.ay)},{n:'건수',u:'건',cur:d.tot.c,prev:pt.c},
+    {n:'실적 인원',u:'명',cur:nc,prev:np},{n:'1인당 인정',u:'만원',cur:nc?Math.round(_wkmtMan(d.tot.a)/nc):0,prev:np?Math.round(_wkmtMan(pt.a)/np):0}]; }
+function _wkmtMomTable(d,up,dn){ var q=String(d.pym||'').split('-'), c=String(d.ym).split('-');
+  return {title:'팀 전월 대비 기준표 ('+(+q[1]||'')+'월 → '+(+c[1])+'월)',head:['구분','전월','현재','증감','증감률'],rows:_wkmtMomRows(d).map(function(r){ var g=_wkmtChg(r.cur,r.prev), df=r.cur-r.prev, col=g.d>0?up:(g.d<0?dn:null), cell=function(t){ return col?{t:t,b:1,c:col}:t; };
+    return [r.n+'('+r.u+')',r.prev.toLocaleString(),{t:r.cur.toLocaleString(),b:1},cell((df>0?'+':'')+df.toLocaleString()),cell(g.t)]; })}; }
 function _wkmtMomSum(d){ var pt=d.ptot||{a:0}, ch=_wkmtChg(d.tot.a,pt.a), diff=_wkmtMan(d.tot.a)-_wkmtMan(pt.a), q=String(d.pym||'').split('-');
   return _mtYmLabel(d.ym)+(d.ym===_curYm()?'(진행 중)':'')+' 인정실적 '+_wkmtMan(d.tot.a).toLocaleString()+'만원 · 전월('+(+q[1]||'')+'월) '+_wkmtMan(pt.a).toLocaleString()+'만원 대비 '+(diff>0?'+':'')+diff.toLocaleString()+'만원'+(ch.t==='-'?'':' ('+ch.t+')'); }
-function _wkmtMomDraw(s,rect,text,x,y,w,h,rows,C){
-  var n=rows.length, gw=w/n, bw=Math.min(0.34,gw*0.3), gap=0.04, base=y+h-0.46, top=y+0.5, mh=base-top, mx=1; rows.forEach(function(r){ mx=Math.max(mx,r.cur,r.prev); });
-  rect(s,{x:x+w-2.5,y:y+0.06,w:0.14,h:0.14,fill:{color:C.prev}}); text(s,'전월',{x:x+w-2.32,y:y,w:0.6,h:0.26,fontSize:9,color:C.mu});
-  rect(s,{x:x+w-1.5,y:y+0.06,w:0.14,h:0.14,fill:{color:C.cur}}); text(s,'현재(기준 월)',{x:x+w-1.32,y:y,w:1.32,h:0.26,fontSize:9,color:C.mu});
+function _wkmtMomDraw(s,rect,text,x,y,w,h,rows,C){   // 지표마다 전월·현재 막대 한 쌍 — 단위가 달라 지표별로 높이를 따로 맞춘다
+  var n=rows.length, gw=w/n, bw=Math.min(0.62,gw*0.3), gap=0.06, base=y+h-0.5, top=y+0.55, mh=base-top;
+  rect(s,{x:x,y:y+0.06,w:0.14,h:0.14,fill:{color:C.prev}}); text(s,'전월',{x:x+0.18,y:y,w:0.6,h:0.26,fontSize:9,color:C.mu});
+  rect(s,{x:x+0.85,y:y+0.06,w:0.14,h:0.14,fill:{color:C.cur}}); text(s,'현재(기준 월)',{x:x+1.03,y:y,w:1.4,h:0.26,fontSize:9,color:C.mu});
   rect(s,{x:x,y:base,w:w,h:0.012,fill:{color:C.ln}});
-  rows.forEach(function(r,i){ var cx=x+i*gw+(gw-bw*2-gap)/2, ph=mh*r.prev/mx, ch=mh*r.cur/mx, g=_wkmtChg(r.cur,r.prev);
+  rows.forEach(function(r,i){ var mx=Math.max(r.cur,r.prev,1), cx=x+i*gw+(gw-bw*2-gap)/2, ph=mh*r.prev/mx, ch=mh*r.cur/mx, g=_wkmtChg(r.cur,r.prev);
     if(ph>0) rect(s,{x:cx,y:base-ph,w:bw,h:ph,fill:{color:C.prev}});
     if(ch>0) rect(s,{x:cx+bw+gap,y:base-ch,w:bw,h:ch,fill:{color:C.cur}});
-    text(s,r.prev.toLocaleString(),{x:cx-0.2,y:base-ph-0.2,w:bw+0.4,h:0.19,fontSize:7.5,color:C.mu,align:'center'});
-    text(s,r.cur.toLocaleString(),{x:cx+bw+gap-0.2,y:base-ch-0.2,w:bw+0.4,h:0.19,fontSize:8,bold:true,color:C.fg,align:'center'});
-    text(s,r.n,{x:x+i*gw,y:base+0.03,w:gw,h:0.21,fontSize:9,bold:true,color:C.fg,align:'center',fit:'shrink'});
-    text(s,g.t,{x:x+i*gw,y:base+0.23,w:gw,h:0.19,fontSize:8,bold:true,color:g.d>0?C.up:(g.d<0?C.dn:C.mu),align:'center'}); });
+    text(s,r.prev.toLocaleString(),{x:cx-0.25,y:base-ph-0.24,w:bw+0.5,h:0.22,fontSize:9.5,color:C.mu,align:'center'});
+    text(s,r.cur.toLocaleString(),{x:cx+bw+gap-0.25,y:base-ch-0.24,w:bw+0.5,h:0.22,fontSize:10.5,bold:true,color:C.fg,align:'center'});
+    text(s,r.n+' ('+r.u+')',{x:x+i*gw,y:base+0.04,w:gw,h:0.22,fontSize:10,bold:true,color:C.fg,align:'center',fit:'shrink'});
+    text(s,g.t,{x:x+i*gw,y:base+0.26,w:gw,h:0.22,fontSize:10,bold:true,color:g.d>0?C.up:(g.d<0?C.dn:C.mu),align:'center'}); });
 }
 function _wkmtData(){
   var st=_wkmtSt(), leader=st.leader, wk=st.wk, ym=_wkmtYm(wk);
@@ -26259,14 +26263,12 @@ function _wkmtBuild(d, th, items, mock){
         table(s2,5.2,y0+0.1,4.3,['팀','인원','건수','인정실적','영수실적'],ts.slice(0,12).map(function(t){ return [_wkmtKidNm(t.L)+' 팀',t.n+'명',t.t.c,_wkmtWon(t.t.a),_wkmtWon(t.t.ay)]; }),[1.6,0.8,0.8,1.7,1.7],{fs:9,rh:0.3});
       },_mtYmLabel(d.ym));
     } else if(it.k==='mom'){
-      sect('전월 대비 현재실적',function(s2,y0){ var pt=d.ptot||{c:0,a:0,ay:0}, rows=_wkmtMomRows(d), dark=(th==='score'||th==='tech'), up=dark?'FF8A80':'D0121B', dn=dark?'82B1FF':'1565C0', hc=th==='widget'?T.hf:T.fg;
+      sect('전월 대비 현재실적',function(s2,y0){ var rows=_wkmtMomRows(d), dark=(th==='score'||th==='tech'), up=dark?'FF8A80':'D0121B', dn=dark?'82B1FF':'1565C0', hc=th==='widget'?T.hf:T.fg;
         TXT(s2,_wkmtMomSum(d),{x:X,y:y0,w:W,h:0.3,fontSize:12,bold:true,color:hc,fit:'shrink'});
-        [['인정실적',_wkmtMan(d.tot.a),_wkmtMan(pt.a),'만원'],['영수실적',_wkmtMan(d.tot.ay),_wkmtMan(pt.ay),'만원'],['건수',d.tot.c,pt.c,'건']].forEach(function(k,i){ var px=X+i*3.05, g=_wkmtChg(k[1],k[2]); panel(s2,px,y0+0.4,2.9,0.8);
-          TXT(s2,k[0],{x:px+0.15,y:y0+0.46,w:1.4,h:0.22,fontSize:9.5,color:T.mu});
-          TXT(s2,g.t,{x:px+1.75,y:y0+0.46,w:1.0,h:0.22,fontSize:10.5,bold:true,color:g.d>0?up:(g.d<0?dn:T.mu),align:'right'});
-          TXT(s2,[{text:(+k[1]).toLocaleString(),options:{fontSize:18,bold:true,color:i===0?T.acc:hc}},{text:' '+k[3]+'   전월 '+(+k[2]).toLocaleString()+k[3],options:{fontSize:9,color:T.mu}}],{x:px+0.15,y:y0+0.7,w:2.6,h:0.45,fit:'shrink'}); });
-        if(!rows.length){ TXT(s2,'전월·기준 월 실적이 없습니다.',{x:X,y:y0+2.2,w:W,h:0.4,fontSize:13,color:T.mu,align:'center'}); return; }
-        _wkmtMomDraw(s2,RECT,TXT,X,y0+1.32,W,5.15-(y0+1.32),rows,{prev:dark?'6B7280':'B8BDC9',cur:T.bar,fg:hc,mu:T.mu,ln:T.bc,up:up,dn:dn});
+        if(!rows.some(function(r){ return r.cur||r.prev; })){ TXT(s2,'전월·기준 월 실적이 없습니다.',{x:X,y:y0+1.6,w:W,h:0.4,fontSize:13,color:T.mu,align:'center'}); return; }
+        _wkmtMomDraw(s2,RECT,TXT,X,y0+0.5,4.7,5.15-(y0+0.5),rows.slice(0,3),{prev:dark?'6B7280':'B8BDC9',cur:T.bar,fg:hc,mu:T.mu,ln:T.bc,up:up,dn:dn});
+        var tb=_wkmtMomTable(d,up,dn); TXT(s2,tb.title,{x:X+5.0,y:y0+0.5,w:4,h:0.26,fontSize:10.5,bold:true,color:hc});
+        table(s2,X+5.0,y0+0.85,4.0,tb.head,tb.rows,[1.9,1,1,0.85,0.85],{fs:9.5,rh:0.42});
       },_mtYmLabel(d.ym));
     } else if(it.k==='monthly'){
       sect('월별 매출 변화',function(s2,y0){ var mon=d.mon||[];
@@ -26538,15 +26540,12 @@ function _wkmtBuildRpt(d, th, items, mock, onlySum){
         y=cap(s2,a2.x+hw+0.3,a2.y,hw,'팀별 상세','(원)'); var rows=ts.slice(0,12).map(function(t){ return [_wkmtKidNm(t.L)+' 팀',t.n+'명',String(t.t.c),fmt(t.t.a),fmt(t.t.ay)]; });
         table(s2,a2.x+hw+0.3,y,hw,['팀','인원','건수','인정실적','영수실적'],rows,[1.6,0.8,0.8,1.7,1.7],{rh:rowsH(y,rows.length,0.3),fs:8.5,b0:1}); },_mtYmLabel(d.ym));
     } else if(it.k==='mom'){
-      sect('전월 대비 현재실적',_wkmtMomSum(d),function(s2,a2){ var pt=d.ptot||{c:0,a:0,ay:0}, mrows=_wkmtMomRows(d), cw4=a2.w/3;
-        [['인정실적',man(d.tot.a),man(pt.a),'만원'],['영수실적',man(d.tot.ay),man(pt.ay),'만원'],['건수',d.tot.c,pt.c,'건']].forEach(function(k,i){ var x=a2.x+i*cw4, g=_wkmtChg(k[1],k[2]), ox=i?0.18:0; if(i) L(s2,x,a2.y+0.08,0,0.6,P.ln,0.75);
-          T(s2,k[0],{x:x+ox,y:a2.y,w:1.2,h:0.22,fontSize:8.5,color:P.mu});
-          T(s2,[{text:fmt(k[1]),options:{fontSize:22,bold:true,color:i===0?P.a:P.t}},{text:' '+k[3],options:{fontSize:9,color:P.mu}}],{x:x+ox,y:a2.y+0.22,w:cw4*0.55,h:0.5});
-          T(s2,[{text:g.t,options:{fontSize:11,bold:true,color:g.d>0?'D0121B':(g.d<0?'1565C0':P.mu),breakLine:true}},{text:'전월 '+fmt(k[2])+k[3],options:{fontSize:8,color:P.mu}}],{x:x+cw4*0.55,y:a2.y+0.18,w:cw4*0.45-0.2,h:0.54,align:'right'}); });
-        L(s2,a2.x,a2.y+0.85,a2.w,0,P.ln,0.5);
-        var y=cap(s2,a2.x,a2.y+1.0,a2.w,'팀원별 전월 · 현재 인정실적','(만원)');
-        if(!mrows.length){ empty(s2,a2.x,y+0.8,a2.w,0.4,'전월·기준 월 실적이 없습니다.'); return; }
-        _wkmtMomDraw(s2,R,T,a2.x,y-0.05,a2.w,5.1-(y-0.05),mrows,{prev:'C5CAD3',cur:P.a,fg:P.t,mu:P.mu,ln:P.ln,up:'D0121B',dn:'1565C0'}); },_mtYmLabel(d.ym));
+      sect('전월 대비 현재실적',_wkmtMomSum(d),function(s2,a2){ var mrows=_wkmtMomRows(d), cwL=a2.w*0.54, cwR=a2.w-cwL-0.35;
+        if(!mrows.some(function(r){ return r.cur||r.prev; })){ empty(s2,a2.x,a2.y+1.4,a2.w,0.4,'전월·기준 월 실적이 없습니다.'); return; }
+        var y=cap(s2,a2.x,a2.y,cwL,'팀 합계 전월 · 현재 비교','');
+        _wkmtMomDraw(s2,R,T,a2.x,y,cwL,5.1-y,mrows.slice(0,3),{prev:'C5CAD3',cur:P.a,fg:P.t,mu:P.mu,ln:P.ln,up:'D0121B',dn:'1565C0'});
+        var tb=_wkmtMomTable(d,'D0121B','1565C0'), y2=cap(s2,a2.x+cwL+0.35,a2.y,cwR,tb.title,'');
+        table(s2,a2.x+cwL+0.35,y2,cwR,tb.head,tb.rows,[1.9,1,1,0.85,0.85],{rh:0.42,fs:9,b0:1}); },_mtYmLabel(d.ym));
     } else if(it.k==='monthly'){
       var mon=d.mon||[], monHas=mon.some(function(m){ return m.a||m.ay||m.c; });
       sect('월별 매출 변화',monHas?_wkmtMonSum(mon):'최근 12개월 실적 없음',function(s2,a2){
