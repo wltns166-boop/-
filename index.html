@@ -1099,6 +1099,31 @@ html.th-h-h066 #cal_wrap .cd{border-right:1px solid rgba(13,13,13,.14);border-bo
 html.th-h-h066 #cal_wrap .cd:nth-child(7n+8){color:#b04040}
 html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d0d;font-weight:700;box-shadow:inset 0 2px 0 #0d0d0d}
 #team_perf_wrap .tpln{display:inline-block;width:18px;font-family:monospace;color:#b8bfe0;font-weight:400}
+/* 팀실적 월 선택·요약·월별 추이 (2027-01-01 박지순 요청) */
+#team_perf_wrap .tpbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+#team_perf_wrap .tpbar button:disabled{opacity:.35;cursor:default}
+#team_perf_wrap .tpsel{height:35px;padding:0 10px;border:1px solid #c5cbe6;border-radius:8px;background:#fff;color:#1a1a3a;font-size:14.5px;font-weight:700}
+#team_perf_wrap .tpseg{display:inline-flex;border:1px solid #1f2a5c;border-radius:8px;overflow:hidden}
+#team_perf_wrap .tpseg button{border:0;background:#fff;color:#1f2a5c;font-size:13.5px;font-weight:600;padding:8px 12px;cursor:pointer}
+#team_perf_wrap .tpseg button.on{background:#1f2a5c;color:#fff}
+#team_perf_wrap .tpsum{background:#fff;border:1px solid #dfe3f3;border-radius:14px;padding:14px 16px;margin:0 0 14px}
+#team_perf_wrap .tpsumh{font-size:17px;font-weight:800;color:#1a1a3a;margin-bottom:10px}
+#team_perf_wrap .tpkpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(220px,1.3fr);gap:10px}
+#team_perf_wrap .tpkpi{background:#f6f7fc;border-radius:10px;padding:10px 12px;min-width:0}
+#team_perf_wrap .tpkl{font-size:12.5px;color:#6a7095;font-weight:600}
+#team_perf_wrap .tpkv{font-size:21px;font-weight:800;margin:3px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#team_perf_wrap .tpks{font-size:12px;font-weight:600}
+#team_perf_wrap .tpbars{display:flex;align-items:flex-end;gap:6px;height:66px;margin-top:4px}
+#team_perf_wrap .tpbarc{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}
+#team_perf_wrap .tpbarv{width:100%;max-width:30px;background:#b9c1ee;border-radius:4px 4px 0 0}
+#team_perf_wrap .tpbarc.on .tpbarv{background:#1f2a5c}
+#team_perf_wrap .tpbarl{font-size:11.5px;color:#6a7095}
+#team_perf_wrap .tpbarc.on .tpbarl{color:#1f2a5c;font-weight:800}
+#team_perf_wrap .tpchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#team_perf_wrap .tpchip{background:#e6e9fb;color:#2a3ab8;font-size:13.5px;font-weight:700;border-radius:999px;padding:4px 11px;white-space:nowrap}
+#team_perf_wrap .tptb tbody tr:hover{background:rgba(72,88,204,.05)}
+#team_perf_wrap .tptot td{border-top:2px solid #c5cbe6;background:#f1f3fb;font-weight:800;font-size:15px;color:#2a3ab8}
+@media(max-width:1100px){#team_perf_wrap .tpkpis{grid-template-columns:repeat(2,minmax(0,1fr))}#team_perf_wrap .tpmini{grid-column:1/-1}}
 #team_perf_wrap .tpbd{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12.5px;font-weight:700}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
@@ -1164,7 +1189,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2026.12.30-3</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2027.01.01-1</div>
   </div>
 </div>
 
@@ -6084,6 +6109,7 @@ function logout(){
   window._claimResumeDone=false;
   try{ _ibClear(); }catch(e){}   // 일상배상 경위서 입력(고객 개인정보) 비움
   try{ _vpFix(0); }catch(e){}
+  window._tpView=null;   // 팀실적 보는 달·보기 방식 초기화
   window._mfSelMap={};
   try{ var _exh=document.getElementById('exam_his_pop'); if(_exh) _exh.remove(); }catch(e){}
   try{ var _rkc=document.getElementById('rkp_cfg_pop'); if(_rkc) _rkc.remove(); }catch(e){}
@@ -38641,13 +38667,14 @@ function rTeamPerf(){
   var wrap = g('team_perf_wrap');
   if(!wrap) return;
 
-  // 집계: 구성원별 건수+금액 (이번달만)
-  var agg={}; var _tpYm=_curYm();
+  // 집계: 달마다 구성원별 건수·인정·영수 (AG[달][이름]) — 월 선택·월별 추이 공용(2027-01-01 박지순 요청)
+  var AG={};
   prf.forEach(function(p){
-    if(_perfMonth(p)!==_tpYm) return;
-    if(!agg[p.m]) agg[p.m]={c:0,a:0,ay:0};
-    agg[p.m].c+=+p.c; agg[p.m].a+=(+p.a||0); agg[p.m].ay+=(+p.ay||0);
+    if(!p||!p.m) return; var k=_perfMonth(p), o=AG[k]||(AG[k]={}), t=o[p.m]||(o[p.m]={c:0,a:0,ay:0});
+    t.c+=(+p.c||0); t.a+=(+p.a||0); t.ay+=(+p.ay||0);
   });
+  // '소속 팀 없음' 줄 판정용 — 보는 달까지 최근 6개월에 실적이 있는 이름 전부(보는 달만 보면 퇴사자 등 명단 밖 이름의 지난 달 실적이 전월 대비·6개월 막대에서 빠짐)
+  var agg={}; (function(){ var y0=_tpV().ym; for(var i=0;i<6;i++){ var o=AG[_tpYmAdd(y0,-i)]||{}; Object.keys(o).forEach(function(n){ agg[n]=1; }); } })();
 
   // 팀 = 하부 전원(팀원 소속 + 관리자 소속 재귀, 총무 제외 — 주간미팅자료 _wkmtTeam과 같은 기준, 2026-11-05 백동현 요청:
   //   백동현·박지순 지점장 팀과 지점장 직할 인원도 나오게). 어느 팀에도 안 잡힌 인원·실적만 있는 이름은 맨 아래 '소속 팀 없음'.
@@ -38692,70 +38719,149 @@ function rTeamPerf(){
 
   if(!window._tpOpen) window._tpOpen={};
   var DEP_C=['#4858cc','#2a8a4a','#d07a10','#8a3fc0','#7a7f99'];   // 깊이별 색: 팀장·직도입(초록)·간접 1단(주황)·2단(보라)·그 아래
-  var html='<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:13px;color:#5a5f80;margin:0 0 10px 2px">'
+  var V=_tpV(), YM=V.ym, CUR=_curYm(), MIN=_tpMinYm(), trend=V.mode==='t', MET=V.met;
+  var months=[]; for(var mi=5;mi>=0;mi--) months.push(_tpYmAdd(YM,-mi));   // 보는 달까지 최근 6개월
+  var Z={c:0,a:0,ay:0};
+  var pf=function(n,ym){ return (AG[ym]&&AG[ym][n])||Z; };
+  var sumOf=function(names,ym){ var t={c:0,a:0,ay:0,n:0}; names.forEach(function(n){ var p=pf(n,ym); t.c+=p.c; t.a+=p.a; t.ay+=p.ay; if(p.c||p.a||p.ay) t.n++; }); return t; };
+  var won=function(v){ return (v||0).toLocaleString()+'원'; };
+  var fmt=function(p,k){ var v=p[k]||0; return k==='c'?(v+'건'):v.toLocaleString(); };
+  var delta=function(now,prev,unit){ var d=now-prev; if(!d) return '<span style="color:#9aa0c0">전월과 같음</span>'; return '<span style="color:'+(d>0?'#1f7a3e':'#c62828')+'">'+(d>0?'▲ ':'▼ ')+Math.abs(d).toLocaleString()+unit+'</span> <span style="color:#9aa0c0">전월 대비</span>'; };
+  var mShort=function(ym){ return (+ym.slice(5))+'월'; };
+
+  // ── 위쪽 조작 줄: 달 이동 · 보기 방식 · 실적 있는 사람만 · 펴기/접기
+  var opts=''; for(var y=CUR;y>=MIN;y=_tpYmAdd(y,-1)){ opts+='<option value="'+y+'"'+(y===YM?' selected':'')+'>'+_ymLabel(y)+(y===CUR?' (이번 달)':'')+'</option>'; if(opts.length>20000) break; }
+  var html='<div class="tpbar">'
+    +'<button class="bp bnv" onclick="tpSet(\'ym\',\''+_tpYmAdd(YM,-1)+'\')"'+(YM<=MIN?' disabled':'')+' title="이전 달">‹</button>'
+    +'<select class="tpsel" onchange="tpSet(\'ym\',this.value)">'+opts+'</select>'
+    +'<button class="bp bnv" onclick="tpSet(\'ym\',\''+_tpYmAdd(YM,1)+'\')"'+(YM>=CUR?' disabled':'')+' title="다음 달">›</button>'
+    +(YM!==CUR?'<button class="bp bnv" onclick="tpSet(\'ym\',\''+CUR+'\')">이번 달</button>':'')
+    +'<span class="tpseg"><button class="'+(trend?'':'on')+'" onclick="tpSet(\'mode\',\'m\')">한 달 상세</button><button class="'+(trend?'on':'')+'" onclick="tpSet(\'mode\',\'t\')">월별 추이 (6개월)</button></span>'
+    +(trend?'<span class="tpseg"><button class="'+(MET==='a'?'on':'')+'" onclick="tpSet(\'met\',\'a\')">인정</button><button class="'+(MET==='ay'?'on':'')+'" onclick="tpSet(\'met\',\'ay\')">영수</button><button class="'+(MET==='c'?'on':'')+'" onclick="tpSet(\'met\',\'c\')">건수</button></span>':'')
+    +'<label style="font-size:13.5px;color:#33385c;display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox"'+(V.only?' checked':'')+' onchange="tpSet(\'only\',this.checked)"> 실적 있는 사람만</label>'
+    +'<span style="margin-left:auto;display:inline-flex;gap:6px"><button class="bp bnv" onclick="tpToggleAll(1)">모두 펴기</button><button class="bp bnv" onclick="tpToggleAll(0)">모두 접기</button></span></div>';
+
+  // ── 요약: 보이는 범위 전체(관리자=지점 전체, 그 외=내 팀) — 같은 사람은 한 번만
+  var scope=[], sseen={};
+  cards.forEach(function(cd){ cd.list.forEach(function(o){ if(!sseen[o.n]){ sseen[o.n]=1; scope.push(o.n); } }); });
+  var sNow=sumOf(scope,YM), sPrev=sumOf(scope,_tpYmAdd(YM,-1));
+  var sMon=months.map(function(m){ return sumOf(scope,m); }), sMax=Math.max.apply(null,sMon.map(function(t){ return t.a; }).concat([1]));
+  var tile=function(lb,val,sub,c){ return '<div class="tpkpi"><div class="tpkl">'+lb+'</div><div class="tpkv" style="color:'+c+'">'+val+'</div><div class="tpks">'+sub+'</div></div>'; };
+  html+='<div class="tpsum">'
+    +'<div class="tpsumh">'+_esc(_ymLabel(YM))+' · '+(_tpSelf?(scope.length>1?'우리 팀':'내 실적'):'지점 전체')+(YM===CUR?' <span style="font-weight:400;color:#8a8fb0;font-size:13px">(이번 달 — 진행 중)</span>':'')+'</div>'
+    +'<div class="tpkpis">'
+      +tile('인정실적',won(sNow.a),delta(sNow.a,sPrev.a,'원'),'#2a3ab8')
+      +tile('영수실적',won(sNow.ay),delta(sNow.ay,sPrev.ay,'원'),'#1a7040')
+      +tile('건수',sNow.c+'건',delta(sNow.c,sPrev.c,'건'),'#2a3ab8')
+      +tile('실적 인원',sNow.n+'<span style="font-size:14px;color:#8a8fb0;font-weight:500"> / '+scope.length+'명</span>','이 달 실적이 있는 사람','#d07a10')
+      +'<div class="tpkpi tpmini"><div class="tpkl">최근 6개월 인정실적 <span style="color:#9aa0c0">(막대를 누르면 그 달)</span></div><div class="tpbars">'
+        +months.map(function(m,i){ var h=Math.max(3,Math.round(sMon[i].a/sMax*46)); var ok=m>=MIN&&m<=CUR;
+          return '<div class="tpbarc'+(m===YM?' on':'')+'"'+(ok?' onclick="tpSet(\'ym\',\''+m+'\')" style="cursor:pointer"':'')+' title="'+_ymLabel(m)+' '+won(sMon[i].a)+'"><div class="tpbarv" style="height:'+h+'px"></div><div class="tpbarl">'+mShort(m)+'</div></div>'; }).join('')
+      +'</div></div>'
+    +'</div></div>';
+
+  html+='<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:13px;color:#5a5f80;margin:0 0 10px 2px">'
     +'<span><span class="tpbd" style="background:#e3f4e8;color:#1f7a3e">직도입</span> 팀 리더가 직접 도입</span>'
     +'<span><span class="tpbd" style="background:#fdefd9;color:#b0640a">간접</span> 팀원이 도입 (누가 도입했는지 표시)</span>'
-    +'<span style="color:#8a8fb0">카드 제목을 누르면 접히고 펴집니다</span>'
-    +'<span style="margin-left:auto"><button class="be" onclick="tpToggleAll(1)" style="font-size:12.5px">모두 펴기</button> <button class="be" onclick="tpToggleAll(0)" style="font-size:12.5px">모두 접기</button></span></div>';
+    +'<span style="color:#8a8fb0">카드 제목을 누르면 접히고 펴집니다</span></div>';
+
   cards.forEach(function(cd){
     var leader={name:cd.L,rank:cd.L?_tpRank(cd.L):''};
     var allMembers=cd.list.map(function(o){ return {name:o.n,rank:_tpRank(o.n),d:o.d,p:o.p,pre:o.pre,none:o.none}; });
     var key=cd.L||'_none', open=window._tpOpen[key]!==false;
+    var names=allMembers.map(function(m){ return m.name; });
+    var teamTotal=sumOf(names,YM), teamPrev=sumOf(names,_tpYmAdd(YM,-1)), nDir=0, nInd=0;
+    allMembers.forEach(function(m){ if(!m.none&&m.d===1) nDir++; else if(!m.none&&m.d>1) nInd++; });
+    var maxA=0, topN=''; allMembers.forEach(function(m){ var a=pf(m.name,YM).a; if(a>maxA){ maxA=a; topN=m.name; } });
+    // 실적 있는 사람만: 한 달 상세=그 달, 월별 추이=6개월 중 하나라도(리더 줄은 항상)
+    var has=function(m){ if(trend) return months.some(function(x){ var p=pf(m.name,x); return p.c||p.a||p.ay; }); var p=pf(m.name,YM); return p.c||p.a||p.ay; };
+    // 명단에 없는 이름(퇴사자 등)은 이 보기에 실적이 없으면 줄을 그리지 않음(합계에는 포함)
+    var inMem=function(n){ return mem.some(function(x){ return x&&x.name===n; }); };
+    var shown=allMembers.filter(function(m){ if(m.none&&!has(m)&&!inMem(m.name)) return false; return !V.only||(!m.none&&m.d===0)||has(m); });
 
-    // 팀 합계
-    var teamTotal={c:0,a:0,ay:0}, nDir=0, nInd=0;
-    allMembers.forEach(function(m){
-      if(agg[m.name]){teamTotal.c+=agg[m.name].c;teamTotal.a+=agg[m.name].a;teamTotal.ay+=(agg[m.name].ay||0);}
-      if(!m.none&&m.d===1) nDir++; else if(!m.none&&m.d>1) nInd++;
-    });
-
-    var rows=allMembers.map(function(m){
-      var perf=agg[m.name]||{c:0,a:0,ay:0};
-      var isLeader=!m.none&&m.d===0;
-      var col=DEP_C[Math.min(m.d,DEP_C.length-1)];
-      // 가지 선: 조상 단계마다 │ 또는 빈칸, 자기 단계는 ├ / └
-      var tree='';
+    var nameTd=function(m){
+      var isLeader=!m.none&&m.d===0, col=DEP_C[Math.min(m.d,DEP_C.length-1)], tree='';
       if(!isLeader&&!m.none){
-        for(var i=0;i<m.pre.length-1;i++) tree+='<span class="tpln">'+(m.pre[i]?'':'│')+'</span>';
-        tree+='<span class="tpln" style="color:'+col+'">'+(m.pre[m.pre.length-1]?'└':'├')+'─</span>';
+        if(V.only){ tree='<span style="display:inline-block;width:'+(m.d*14)+'px"></span>'; }   // 줄이 빠지면 가지 선이 어긋나므로 들여쓰기만
+        else{ for(var i=0;i<m.pre.length-1;i++) tree+='<span class="tpln">'+(m.pre[i]?'':'│')+'</span>';
+          tree+='<span class="tpln" style="color:'+col+'">'+(m.pre[m.pre.length-1]?'└':'├')+'─</span>'; }
       }
-      var badge=isLeader?'<span class="tpbd" style="background:#e6e9fb;color:#3848cc">'+_esc(m.rank||'리더')+'</span>'
+      return '<td style="padding-left:10px;font-size:15px;color:#1a1a3a;white-space:nowrap">'+tree
+        +'<span style="font-weight:'+(isLeader||m.d===1?'700':'500')+';color:'+(isLeader?'#1a1a3a':col)+'">'+_esc(_wkmtKidNm(m.name))+'</span>'
+        +'<span style="font-size:13px;color:#8888bb;margin-left:5px">'+_esc(m.rank||'')+'</span>'
+        +(!trend&&maxA>0&&m.name===topN&&allMembers.length>1?'<span class="tpbd" style="background:#fff3c4;color:#8a6200;margin-left:6px">팀 1위</span>':'')
+        +'</td>';
+    };
+    var badgeOf=function(m){
+      var isLeader=!m.none&&m.d===0;
+      return isLeader?'<span class="tpbd" style="background:#e6e9fb;color:#3848cc">'+_esc(m.rank||'리더')+'</span>'
         :m.none?'<span class="tpbd" style="background:#eee;color:#777">소속 없음</span>'
         :m.d===1?'<span class="tpbd" style="background:#e3f4e8;color:#1f7a3e">직도입</span>'
         :'<span class="tpbd" style="background:#fdefd9;color:#b0640a">간접</span><span style="font-size:12.5px;color:#9a6a20;margin-left:4px">'+_esc(m.p)+' 도입</span>';
-      var w=isLeader?'700':'500';
-      return '<tr style="'+(isLeader?'background:rgba(72,88,204,.06);':'')+'box-shadow:inset 4px 0 0 '+col+'">'
-        +'<td style="padding-left:10px;font-size:15px;color:#1a1a3a;white-space:nowrap">'+tree
-          +'<span style="font-weight:'+(isLeader||m.d===1?'700':'500')+';color:'+(isLeader?'#1a1a3a':col)+'">'+_esc(_wkmtKidNm(m.name))+'</span>'
-          +'<span style="font-size:13px;color:#8888bb;margin-left:5px">'+_esc(m.rank||'')+'</span>'
-        +'</td>'
-        +'<td style="white-space:nowrap">'+badge+'</td>'
-        +'<td style="text-align:right;font-size:15px;color:#3848cc;font-weight:'+w+'">'+(perf.c||0)+'건</td>'
-        +'<td style="text-align:right;font-size:15px;color:#3848cc;font-weight:'+w+'">'+(perf.a||0).toLocaleString()+'원</td>'
-        +'<td style="text-align:right;font-size:15px;color:#1a7040;font-weight:'+w+'">'+(perf.ay||0).toLocaleString()+'원</td>'
-        +'</tr>';
-    }).join('');
+    };
+    var trOpen=function(m){ var isLeader=!m.none&&m.d===0; return '<tr style="'+(isLeader?'background:rgba(72,88,204,.06);':'')+'box-shadow:inset 4px 0 0 '+DEP_C[Math.min(m.d,DEP_C.length-1)]+'">'; };
+    var dash='<span style="color:#c3c7dc">–</span>';
+    var body, head;
+    if(!trend){
+      head='<th>구성원</th><th style="width:150px">도입</th><th style="width:70px;text-align:right">건수</th><th style="width:170px;text-align:right">인정실적</th><th style="width:130px;text-align:right">영수실적</th>';
+      body=shown.map(function(m){
+        var p=pf(m.name,YM), w=(!m.none&&m.d===0)?'700':'600', pct=maxA>0?Math.round(p.a/maxA*100):0;
+        return trOpen(m)+nameTd(m)+'<td style="white-space:nowrap">'+badgeOf(m)+'</td>'
+          +'<td style="text-align:right;font-size:15px;color:#3848cc;font-weight:'+w+'">'+(p.c?p.c+'건':dash)+'</td>'
+          +'<td style="text-align:right;font-size:15px;color:#2a3ab8;font-weight:'+w+';background:linear-gradient(to left,rgba(72,88,204,.16) '+pct+'%,transparent '+pct+'%)">'+(p.a?won(p.a):dash)+'</td>'
+          +'<td style="text-align:right;font-size:15px;color:#1a7040;font-weight:'+w+'">'+(p.ay?won(p.ay):dash)+'</td></tr>';
+      }).join('')
+      +'<tr class="tptot"><td style="padding-left:10px">팀 합계</td><td></td><td style="text-align:right">'+teamTotal.c+'건</td><td style="text-align:right">'+won(teamTotal.a)+'</td><td style="text-align:right;color:#1a7040">'+won(teamTotal.ay)+'</td></tr>';
+    }else{
+      head='<th>구성원</th>'+months.map(function(x){ return '<th style="text-align:right;white-space:nowrap'+(x===YM?';background:#e6e9fb;color:#2a3ab8':'')+'">'+(x.slice(5)==='01'||x===months[0]?x.slice(2,4)+'년 ':'')+mShort(x)+'</th>'; }).join('')+'<th style="text-align:right;white-space:nowrap">6개월 합계</th>';
+      var tot=months.map(function(){ return 0; }), gtot=0, mc=MET==='ay'?'#1a7040':'#2a3ab8';
+      body=shown.map(function(m){
+        var rs=0, w=(!m.none&&m.d===0)?'700':'600';
+        return trOpen(m)+nameTd(m)+months.map(function(x,i){ var v=pf(m.name,x)[MET]||0; rs+=v; tot[i]+=v;
+          return '<td style="text-align:right;font-size:14.5px;white-space:nowrap;color:'+mc+';font-weight:'+w+(x===YM?';background:rgba(72,88,204,.07)':'')+'">'+(v?fmt(pf(m.name,x),MET):dash)+'</td>'; }).join('')
+          +'<td style="text-align:right;font-size:14.5px;white-space:nowrap;color:#1a1a3a;font-weight:700">'+(rs?(MET==='c'?rs+'건':rs.toLocaleString()):dash)+'</td></tr>';
+      }).join('');
+      // 합계 줄은 숨긴 줄까지 포함한 팀 전체
+      var tt=months.map(function(x){ return sumOf(names,x)[MET]||0; }); gtot=tt.reduce(function(s,v){ return s+v; },0);
+      body+='<tr class="tptot"><td style="padding-left:10px">팀 합계'+(MET==='c'?'':' (원)')+'</td>'+tt.map(function(v,i){ return '<td style="text-align:right;white-space:nowrap'+(months[i]===YM?';background:rgba(72,88,204,.12)':'')+'">'+(MET==='c'?v+'건':v.toLocaleString())+'</td>'; }).join('')+'<td style="text-align:right;white-space:nowrap">'+(MET==='c'?gtot+'건':gtot.toLocaleString())+'</td></tr>';
+    }
+    var hid=allMembers.length-shown.length;
 
     html+='<div class="card" style="margin-bottom:14px">'
       +'<div data-tpk="'+_alertEsc(key)+'" onclick="tpToggle(this)" style="cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;'+(open?'margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(72,88,204,.12)':'')+'">'
-        +'<div style="font-size:15px;font-weight:700;color:#4858cc">'
+        +'<div style="font-size:16px;font-weight:700;color:#2a3ab8">'
           +'<span style="display:inline-block;width:16px;color:#8890c0">'+(open?'▾':'▸')+'</span>'
           +'<i class="ti ti-users"></i> '+(leader.name?_esc(_wkmtKidNm(leader.name))+(allMembers.length>1?' 팀':' · 내 실적'):'소속 팀 없음')
           +(leader.rank?'<span class="rb" style="margin-left:6px">'+_esc(leader.rank)+'</span>':'')
-          +'<span style="font-size:13px;color:#8888bb;font-weight:400;margin-left:8px">총 '+allMembers.length+'명'
+          +'<span style="font-size:13px;color:#8888bb;font-weight:400;margin-left:8px">총 '+allMembers.length+'명 · 실적 '+teamTotal.n+'명'
             +(leader.name&&allMembers.length>1?' · <span style="color:#1f7a3e">직도입 '+nDir+'</span> · <span style="color:#b0640a">간접 '+nInd+'</span>':'')+'</span>'
         +'</div>'
-        +'<div style="display:flex;gap:16px;font-size:14px">'
-          +'<span style="color:#3848cc;font-weight:700">팀 합계: '+teamTotal.c+'건</span>'
-          +'<span style="color:#3848cc;font-weight:700">인정 '+teamTotal.a.toLocaleString()+'원</span>'
-          +'<span style="color:#1a7040;font-weight:700">영수 '+teamTotal.ay.toLocaleString()+'원</span>'
+        +'<div class="tpchips">'
+          +'<span class="tpchip">'+mShort(YM)+' '+teamTotal.c+'건</span>'
+          +'<span class="tpchip">인정 '+won(teamTotal.a)+'</span>'
+          +'<span class="tpchip" style="background:#e3f4e8;color:#1a7040">영수 '+won(teamTotal.ay)+'</span>'
+          +(teamTotal.a!==teamPrev.a?'<span style="font-size:12.5px;font-weight:600;color:'+(teamTotal.a>teamPrev.a?'#1f7a3e':'#c62828')+'">'+(teamTotal.a>teamPrev.a?'▲':'▼')+' '+Math.abs(teamTotal.a-teamPrev.a).toLocaleString()+'원</span>':'')
         +'</div>'
       +'</div>'
-      +(open?'<div style="overflow-x:auto"><table class="dt" style="margin:0"><thead><tr><th>구성원</th><th style="width:150px">도입</th><th style="width:70px;text-align:right">건수</th><th style="width:110px;text-align:right">인정실적</th><th style="width:110px;text-align:right">영수실적</th></tr></thead>'
-      +'<tbody>'+rows+'</tbody></table></div>':'')
+      +(open?'<div style="overflow-x:auto"><table class="dt tptb" style="margin:0"><thead><tr>'+head+'</tr></thead>'
+      +'<tbody>'+body+'</tbody></table></div>'
+      +(hid>0&&V.only?'<div style="font-size:12.5px;color:#8a8fb0;margin-top:6px">실적 없는 '+hid+'명은 숨김 (합계에는 팀 전체 포함)</div>':''):'')
       +'</div>';
   });
   wrap.innerHTML=html;
+}
+
+// 팀실적 보기 상태(메모리만 — 저장 없음): ym 보는 달 · mode 'm' 한 달 상세/'t' 월별 추이 · met 추이 기준(a 인정·ay 영수·c 건수) · only 실적 있는 사람만
+function _tpYmAdd(ym,n){ var q=String(ym).split('-'); var d=new Date(+q[0],+q[1]-1+n,1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+function _tpMinYm(){ var l=_perfMonthsAvailable().filter(function(x){ return /^\d{4}-\d{2}$/.test(x); }); var m=l[l.length-1]||_curYm(), lim=_tpYmAdd(_curYm(),-59); return m<lim?lim:m; }   // 실적이 있는 가장 옛 달(최대 5년)
+function _tpV(){ if(!window._tpView) window._tpView={ym:'',mode:'m',met:'a',only:0}; var v=window._tpView; if(!/^\d{4}-\d{2}$/.test(v.ym)||v.ym>_curYm()) v.ym=_curYm(); return v; }
+function tpSet(k,val){
+  var v=_tpV();
+  if(k==='ym'){ if(!/^\d{4}-\d{2}$/.test(val)) return; var mn=_tpMinYm(), cur=_curYm(); v.ym=val<mn?mn:(val>cur?cur:val); }
+  else if(k==='mode') v.mode=(val==='t')?'t':'m';
+  else if(k==='met') v.met=(val==='ay'||val==='c')?val:'a';
+  else if(k==='only') v.only=val?1:0;
+  rTeamPerf();
 }
 
 // 팀실적 카드 접기·펴기 — 키는 팀장 이름(소속 없음 '_none'), 상태는 메모리만(저장 없음)
