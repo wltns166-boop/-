@@ -1098,7 +1098,11 @@ html.th-h-h066 #cal_wrap .ch:first-child{color:#b04040}
 html.th-h-h066 #cal_wrap .cd{border-right:1px solid rgba(13,13,13,.14);border-bottom:1px solid rgba(13,13,13,.14);border-radius:0;text-align:left;padding:6px 7px;font-size:12px;color:#0d0d0d}
 html.th-h-h066 #cal_wrap .cd:nth-child(7n+8){color:#b04040}
 html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d0d;font-weight:700;box-shadow:inset 0 2px 0 #0d0d0d}
-#team_perf_wrap .tpln{display:inline-block;width:18px;font-family:monospace;color:#b8bfe0;font-weight:400}
+#team_perf_wrap .tpc{position:absolute;top:0;bottom:0;width:20px;color:#c5cbe6;pointer-events:none}
+#team_perf_wrap .tpc.v::before,#team_perf_wrap .tpc.t::before,#team_perf_wrap .tpc.e::before{content:'';position:absolute;left:8px;top:0;bottom:0;border-left:1.5px solid #c5cbe6}
+#team_perf_wrap .tpc.e::before{bottom:50%}
+#team_perf_wrap .tpc.t::after,#team_perf_wrap .tpc.e::after{content:'';position:absolute;left:8px;top:50%;width:13px;border-top:1.5px solid currentColor}
+html.m-app #team_perf_wrap .tpc{display:none}
 /* 팀실적 월 선택·요약·월별 추이 (2027-01-01 박지순 요청) */
 #team_perf_wrap .tpbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
 #team_perf_wrap .tpbar button:disabled{opacity:.35;cursor:default}
@@ -1189,7 +1193,7 @@ html.th-h-h066 #cal_wrap .cd.td{background:rgba(0,0,0,.05)!important;color:#0d0d
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2027.01.01-1</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2027.01.01-2</div>
   </div>
 </div>
 
@@ -38783,10 +38787,12 @@ function rTeamPerf(){
       var isLeader=!m.none&&m.d===0, col=DEP_C[Math.min(m.d,DEP_C.length-1)], tree='';
       if(!isLeader&&!m.none){
         if(V.only){ tree='<span style="display:inline-block;width:'+(m.d*14)+'px"></span>'; }   // 줄이 빠지면 가지 선이 어긋나므로 들여쓰기만
-        else{ for(var i=0;i<m.pre.length-1;i++) tree+='<span class="tpln">'+(m.pre[i]?'':'│')+'</span>';
-          tree+='<span class="tpln" style="color:'+col+'">'+(m.pre[m.pre.length-1]?'└':'├')+'─</span>'; }
+        else{ // 가지 선은 글자(├─)가 아니라 CSS 선으로 — 글자는 폭이 넘쳐 이름과 겹쳤음(2027-01-01 박지순 제보)
+          for(var i=0;i<m.pre.length-1;i++) tree+='<i class="tpc'+(m.pre[i]?'':' v')+'" style="left:'+(12+i*20)+'px"></i>';
+          tree+='<i class="tpc '+(m.pre[m.pre.length-1]?'e':'t')+'" style="left:'+(12+(m.pre.length-1)*20)+'px;color:'+col+'"></i>'
+            +'<span style="display:inline-block;width:'+(m.pre.length*20+4)+'px"></span>'; }
       }
-      return '<td style="padding-left:10px;font-size:15px;color:#1a1a3a;white-space:nowrap">'+tree
+      return '<td style="position:relative;padding-left:12px;font-size:15px;color:#1a1a3a;white-space:nowrap">'+tree
         +'<span style="font-weight:'+(isLeader||m.d===1?'700':'500')+';color:'+(isLeader?'#1a1a3a':col)+'">'+_esc(_wkmtKidNm(m.name))+'</span>'
         +'<span style="font-size:13px;color:#8888bb;margin-left:5px">'+_esc(m.rank||'')+'</span>'
         +(!trend&&maxA>0&&m.name===topN&&allMembers.length>1?'<span class="tpbd" style="background:#fff3c4;color:#8a6200;margin-left:6px">팀 1위</span>':'')
