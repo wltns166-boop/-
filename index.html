@@ -1197,7 +1197,7 @@ html.m-app #team_perf_wrap .tpc{display:none}
       </div>
     </div>
     <!-- 앱 버전 표시 — 어떤 기기가 옛 캐시 버전인지 즉시 판별용. 배포용 커밋마다 갱신 -->
-    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2027.01.01-4</div>
+    <div id="lver" style="margin-top:12px;text-align:center;font-size:11px;color:#3a4478;letter-spacing:.5px">v2027.01.01-5</div>
   </div>
 </div>
 
@@ -25851,14 +25851,14 @@ function _wkmtMomRows(d){ var pa=d.pagg||{}, pt=d.ptot||{c:0,a:0,ay:0}, act=func
 function _wkmtMomTable(d,up,dn){ var q=String(d.pym||'').split('-'), c=String(d.ym).split('-');
   return {title:'팀 전월 대비 기준표 ('+(+q[1]||'')+'월 → '+(+c[1])+'월)',head:['구분','전월','현재','증감','증감률'],rows:_wkmtMomRows(d).map(function(r){ var g=_wkmtChg(r.cur,r.prev), df=r.cur-r.prev, col=g.d>0?up:(g.d<0?dn:null), cell=function(t){ return col?{t:t,b:1,c:col}:t; };
     return [r.n+'('+r.u+')',r.prev.toLocaleString(),{t:r.cur.toLocaleString(),b:1},cell((df>0?'+':'')+df.toLocaleString()),cell(g.t)]; })}; }
-function _wkmtMomSum(d){ var pt=d.ptot||{a:0}, ch=_wkmtChg(d.tot.a,pt.a), diff=_wkmtMan(d.tot.a)-_wkmtMan(pt.a), q=String(d.pym||'').split('-');
+function _wkmtMomSum(d){ var pt=d.ptot||{a:0}, ch=_wkmtChg(_wkmtMan(d.tot.a),_wkmtMan(pt.a)), diff=_wkmtMan(d.tot.a)-_wkmtMan(pt.a), q=String(d.pym||'').split('-');
   return _mtYmLabel(d.ym)+(d.ym===_curYm()?'(진행 중)':'')+' 인정실적 '+_wkmtMan(d.tot.a).toLocaleString()+'만원 · 전월('+(+q[1]||'')+'월) '+_wkmtMan(pt.a).toLocaleString()+'만원 대비 '+(diff>0?'+':'')+diff.toLocaleString()+'만원'+(ch.t==='-'?'':' ('+ch.t+')'); }
 function _wkmtMomDraw(s,rect,text,x,y,w,h,rows,C){   // 지표마다 전월·현재 막대 한 쌍 — 단위가 달라 지표별로 높이를 따로 맞춘다
   var n=rows.length, gw=w/n, bw=Math.min(0.62,gw*0.3), gap=0.06, base=y+h-0.5, top=y+0.55, mh=base-top;
   rect(s,{x:x,y:y+0.06,w:0.14,h:0.14,fill:{color:C.prev}}); text(s,'전월',{x:x+0.18,y:y,w:0.6,h:0.26,fontSize:9,color:C.mu});
   rect(s,{x:x+0.85,y:y+0.06,w:0.14,h:0.14,fill:{color:C.cur}}); text(s,'현재(기준 월)',{x:x+1.03,y:y,w:1.4,h:0.26,fontSize:9,color:C.mu});
   rect(s,{x:x,y:base,w:w,h:0.012,fill:{color:C.ln}});
-  rows.forEach(function(r,i){ var mx=Math.max(r.cur,r.prev,1), cx=x+i*gw+(gw-bw*2-gap)/2, ph=mh*r.prev/mx, ch=mh*r.cur/mx, g=_wkmtChg(r.cur,r.prev);
+  rows.forEach(function(r,i){ var mx=Math.max(r.cur,r.prev,1), cx=x+i*gw+(gw-bw*2-gap)/2, ph=mh*Math.max(0,r.prev)/mx, ch=mh*Math.max(0,r.cur)/mx, g=_wkmtChg(r.cur,r.prev);   // 음수(환수) 합계는 막대 없이 숫자만
     if(ph>0) rect(s,{x:cx,y:base-ph,w:bw,h:ph,fill:{color:C.prev}});
     if(ch>0) rect(s,{x:cx+bw+gap,y:base-ch,w:bw,h:ch,fill:{color:C.cur}});
     text(s,r.prev.toLocaleString(),{x:cx-0.25,y:base-ph-0.24,w:bw+0.5,h:0.22,fontSize:9.5,color:C.mu,align:'center'});
@@ -26542,10 +26542,11 @@ function _wkmtBuildRpt(d, th, items, mock, onlySum){
     } else if(it.k==='mom'){
       sect('전월 대비 현재실적',_wkmtMomSum(d),function(s2,a2){ var mrows=_wkmtMomRows(d), cwL=a2.w*0.54, cwR=a2.w-cwL-0.35;
         if(!mrows.some(function(r){ return r.cur||r.prev; })){ empty(s2,a2.x,a2.y+1.4,a2.w,0.4,'전월·기준 월 실적이 없습니다.'); return; }
-        var y=cap(s2,a2.x,a2.y,cwL,'팀 합계 전월 · 현재 비교','');
+        var y0=lead(s2,a2,_wkmtMomSum(d)), y=cap(s2,a2.x,y0,cwL,'팀 합계 전월 · 현재 비교','');   // 요약 문장은 본문에도(머리 형식에 따라 머리말에 안 나옴 — 리뷰)
         _wkmtMomDraw(s2,R,T,a2.x,y,cwL,5.1-y,mrows.slice(0,3),{prev:'C5CAD3',cur:P.a,fg:P.t,mu:P.mu,ln:P.ln,up:'D0121B',dn:'1565C0'});
-        var tb=_wkmtMomTable(d,'D0121B','1565C0'), y2=cap(s2,a2.x+cwL+0.35,a2.y,cwR,tb.title,'');
-        table(s2,a2.x+cwL+0.35,y2,cwR,tb.head,tb.rows,[1.9,1,1,0.85,0.85],{rh:0.42,fs:9,b0:1}); },_mtYmLabel(d.ym));
+        var tb=_wkmtMomTable(d,'D0121B','1565C0'), tx=a2.x+cwL+0.35, nar=cwR<3.3;
+        T(s2,tb.title,{x:tx,y:y0,w:cwR,h:0.26,fontSize:10,bold:true,fit:'shrink'}); L(s2,tx,y0+0.3,cwR,0,P.ln,0.5);   // cap은 제목 폭에서 1.2를 빼 좁은 시안에서 넘침 — 전체 폭으로
+        table(s2,tx,y0+0.4,cwR,tb.head,tb.rows,[1.9,1,1,0.85,0.85],{rh:nar?0.38:0.42,fs:nar?8:9,b0:1}); },_mtYmLabel(d.ym));
     } else if(it.k==='monthly'){
       var mon=d.mon||[], monHas=mon.some(function(m){ return m.a||m.ay||m.c; });
       sect('월별 매출 변화',monHas?_wkmtMonSum(mon):'최근 12개월 실적 없음',function(s2,a2){
